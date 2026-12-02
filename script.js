@@ -1,6 +1,7 @@
 const LEGACY_STORAGE_KEY = "depositPowerCheckInputs";
 const PREVIOUS_STORAGE_KEY = "depositPowerCheckInputs.v2";
 const STORAGE_KEY = "depositPowerCheckInputs.v3";
+const MONTHLY_SIMULATION_VERSION = 1;
 const {
   canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance,
   monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange
@@ -30,7 +31,7 @@ function cloneData(value) {
 
 const targetFields = ["targetAmount", "targetYearMonth", "rate1", "rate2", "rate3"];
 const increaseScenarioFields = ["increaseScenario1", "increaseScenario2", "increaseScenario3"];
-const state = { ...cloneData(defaults), targetHistory: [] };
+const state = { ...cloneData(defaults), targetHistory: [], monthlySimulations: {} };
 
 const targetForm = document.getElementById("targetForm");
 const errorMessage = document.getElementById("errorMessage");
@@ -489,6 +490,120 @@ function getScenarioResults(values) {
       achieved: difference >= 0
     };
   });
+}
+
+function monthlySimulationGoal(next) {
+  const rates = [next.rate1, next.rate2, next.rate3].map((rate) => Number.isFinite(rate) ? rate : null);
+  const goal = {
+    targetHistoryId: null,
+    targetAmount: Number.isFinite(next.targetAmount) ? next.targetAmount : null,
+    targetYearMonth: parseYearMonth(next.targetYearMonth) ? next.targetYearMonth : null,
+    rates,
+    baseRate: rates[1]
+  };
+  if (targetSettingsError(next)) return goal;
+
+  let entry = next.targetHistory.at(-1);
+  if (!entry || entry.targetAmount !== goal.targetAmount || entry.targetYearMonth !== goal.targetYearMonth ||
+      rates.some((rate, index) => rate !== entry.rates[index])) {
+    entry = targetHistoryRecord(next);
+    next.targetHistory.push(entry);
+  }
+  return { ...goal, targetHistoryId: entry.id };
+}
+
+function calculateMonthlySimulation(record) {
+  if (record.calculationVersion !== MONTHLY_SIMULATION_VERSION) {
+    throw new Error("この計算バージョンの月次試算は再計算できません。");
+  }
+  const months = monthsBetweenYearMonths(record.month, record.targetYearMonth);
+  const remainingMonths = months === null ? null : Math.max(0, months);
+  // forecastDeposits starts the month after the confirmed valuation.
+  const values = {
+    currentValue: record.currentValue,
+    targetAmount: record.targetAmount,
+    targetMonths: remainingMonths,
+    rate1: record.rates[0],
+    rate2: record.rates[1],
+    rate3: record.rates[2],
+    deposits: forecastDeposits(record.futureContributionPlan, record.month, remainingMonths ?? 0)
+  };
+  const canCalculate = remainingMonths > 0 && !targetSettingsError({ ...values, targetYearMonth: record.targetYearMonth });
+  const results = canCalculate ? getScenarioResults(values) : [];
+  const finite = (value) => Number.isFinite(value) ? value : null;
+  return {
+    ...record,
+    remainingMonths,
+    requiredAnnualRate: canCalculate ? requiredAnnualRate(values) : null,
+    results: record.rates.map((rate, index) => {
+      const result = results[index];
+      const forecastValue = finite(result?.future);
+      return {
+        rate,
+        forecastValue,
+        targetDifference: finite(result?.difference),
+        requiredMonthly: forecastValue === null ? null : finite(result.requiredMonthly),
+        additionalMonthly: forecastValue === null ? null : finite(result.additional),
+        targetRatio: forecastValue === null ? null : finite(forecastValue / record.targetAmount)
+      };
+    })
+  };
+}
+
+function saveMonthlySimulation(next, month, confirmedAt) {
+  const funds = next.funds.filter((fund) => canValue(fund, month));
+  if (!funds.length || next.funds.some((fund) => !fund.startMonth) ||
+      funds.some((fund) => !Number.isFinite(fund.records[month]?.currentValue))) return;
+
+  const existing = next.monthlySimulations[month];
+  // Keep all future changes so a later explicit goal extension can reuse the same plan.
+  const frozen = existing ?? {
+    ...monthlySimulationGoal(next),
+    calculationVersion: MONTHLY_SIMULATION_VERSION,
+    monthlyContribution: next.funds.reduce((total, fund) => total + regularAmount(fund, month), 0),
+    futureContributionPlan: next.funds.map((fund) => ({
+      id: fund.id,
+      startMonth: fund.startMonth,
+      schedule: [
+        { month, amount: regularAmount(fund, month) },
+        ...fund.schedule.filter((change) => change.month > month).map(({ month, amount }) => ({ month, amount }))
+      ]
+    }))
+  };
+  const date = new Date(confirmedAt);
+  next.monthlySimulations[month] = calculateMonthlySimulation({
+    ...frozen,
+    month,
+    valuationConfirmedOn: `${currentYearMonth(date)}-${String(date.getDate()).padStart(2, "0")}`,
+    recordedAt: new Date().toISOString(),
+    fundIds: funds.map((fund) => fund.id),
+    currentValue: funds.reduce((total, fund) => total + fund.records[month].currentValue, 0),
+    totalDeposits: funds.reduce((total, fund) => total + fund.records[month].investedAmount, 0)
+  });
+}
+
+function correctMonthlySimulationDeposits(next, fundId, fromMonth, difference, recordedAt) {
+  if (difference === 0) return;
+  for (const [month, record] of Object.entries(next.monthlySimulations)) {
+    if (month >= fromMonth && record.fundIds.includes(fundId)) {
+      next.monthlySimulations[month] = calculateMonthlySimulation({
+        ...record, totalDeposits: record.totalDeposits + difference, recordedAt
+      });
+    }
+  }
+}
+
+function applyMonthlySimulationGoal(next, month) {
+  const record = next.monthlySimulations[month];
+  if (!record) throw new Error("対象月の保存済み試算がありません。");
+  const targetError = targetSettingsError(next);
+  if (targetError) throw new Error(targetError);
+  if (!(monthsBetweenYearMonths(month, next.targetYearMonth) > 0)) {
+    throw new Error("対象月より後の目標達成年月を設定してください。");
+  }
+  const goal = monthlySimulationGoal(next);
+  if (goal.targetHistoryId === record.targetHistoryId) return;
+  next.monthlySimulations[month] = calculateMonthlySimulation({ ...record, ...goal, recordedAt: new Date().toISOString() });
 }
 
 function getIncreaseScenarioResults(values) {
@@ -1131,7 +1246,7 @@ if (scenarioChartDetails) {
 resetButton.addEventListener("click", async () => {
   if (!confirm("目標設定、保有銘柄、積立予定、更新履歴を初期化しますか？")) return;
   try {
-    await updateState((next) => Object.assign(next, cloneData(defaults)));
+    await updateState((next) => Object.assign(next, cloneData(defaults), { monthlySimulations: {} }));
     writeTargetInputs();
     writeIncreaseScenarioInputs();
     resetFundForm();

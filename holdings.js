@@ -190,6 +190,7 @@ function renderHistory() {
         ["損益率", percentOrEmpty(record.profitRate)]
       ])}
       ${record.regularAmount === null ? "" : `<button class="small-button" type="button" data-deposit-month="${record.month}">入金実績を修正</button>`}
+      ${state.monthlySimulations[record.month] ? `<button class="small-button" type="button" data-simulation-goal-month="${record.month}">この月の試算に現在の目標設定を適用</button>` : ""}
     </article>`).join("") || '<p class="section-copy">月次実績はまだありません。</p>'}</div>
     <h3 class="schedule-history-heading">積立額の変更履歴</h3>
     ${scheduleHistory.length ? `<ul class="schedule-history">
@@ -304,6 +305,7 @@ getElement("monthlyForm").addEventListener("submit", (event) => submitHolding(ev
       }
       recordValuation(fund, month, value, now);
     }
+    saveMonthlySimulation(next, month, now);
   });
   return month;
 }, (month) => {
@@ -383,6 +385,15 @@ getElement("scheduleForm").addEventListener("submit", (event) => submitHolding(e
 
 historyFund.addEventListener("change", renderHistory);
 getElement("historyRecords").addEventListener("click", (event) => {
+  const goalButton = event.target.closest("[data-simulation-goal-month]");
+  if (goalButton) {
+    const month = goalButton.dataset.simulationGoalMonth;
+    if (confirm(`${formatYearMonth(month)}の保存済み試算に現在の目標設定を適用しますか？`)) {
+      submitHolding(event, "historyStatus", () => updateState((next) => applyMonthlySimulationGoal(next, month)),
+        () => feedback("historyStatus", `${formatYearMonth(month)}の試算に現在の目標設定を適用しました。`));
+    }
+    return;
+  }
   const button = event.target.closest("[data-deposit-month]");
   if (!button) return;
   const section = getElement("depositSection");
@@ -400,5 +411,12 @@ getElement("depositForm").addEventListener("submit", (event) => submitHolding(ev
   const month = monthInput(depositMonth, currentYearMonth());
   const regular = amountInput(getElement("depositRegular"));
   const extra = amountInput(getElement("depositExtra"));
-  return updateState((next) => recordDeposit(findFund(next.funds, id), month, regular, extra, new Date().toISOString()));
+  return updateState((next) => {
+    const fund = findFund(next.funds, id);
+    const before = fund.records[month];
+    const difference = regular + extra - (before?.regularAmount ?? 0) - (before?.extraAmount ?? 0);
+    const now = new Date().toISOString();
+    recordDeposit(fund, month, regular, extra, now);
+    correctMonthlySimulationDeposits(next, id, month, difference, now);
+  });
 }, () => feedback("depositStatus", "入金実績を保存しました。")));

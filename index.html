@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step2">
+  <link rel="stylesheet" href="style.css?v=20261202-step3">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -276,6 +276,28 @@
           </div>
         </div>
       </section>
+      <section class="table-section" aria-labelledby="performanceComparisonTitle">
+        <div class="section-heading performance-comparison-heading">
+          <h2 id="performanceComparisonTitle">実績と想定利回りの比較</h2>
+        </div>
+        <p class="section-copy performance-comparison-note" id="performanceComparisonNote">設定した想定利回りと月末入金を前提とする仮想評価額です。実績年利は算出対象外です。</p>
+        <p class="section-copy performance-comparison-note" id="performanceComparisonPending" hidden>初期実績の反映済み年月が未確認の銘柄は、比較対象外です。</p>
+        <p class="period-summary performance-comparison-period" id="performanceComparisonPeriod" hidden></p>
+        <p class="section-copy performance-comparison-note" id="performanceComparisonStatus" role="status" hidden></p>
+        <div class="table-wrap performance-table-wrap" id="performanceComparisonTable" hidden>
+          <table class="performance-table" role="table" aria-labelledby="performanceComparisonTitle" aria-describedby="performanceComparisonNote">
+            <thead role="rowgroup">
+              <tr role="row" id="performanceComparisonColumns">
+                <th scope="col" role="columnheader">想定利回り</th>
+                <th scope="col" role="columnheader">最新の想定評価額</th>
+                <th scope="col" role="columnheader">実際の評価額</th>
+                <th scope="col" role="columnheader">実績と想定の差額</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup" id="performanceComparisonRows"></tbody>
+          </table>
+        </div>
+      </section>
       <section class="table-section" aria-labelledby="monthlyPerformanceTitle">
         <div class="section-heading monthly-performance-heading">
           <h2 id="monthlyPerformanceTitle">月別運用実績</h2>
@@ -290,8 +312,8 @@
         <p class="section-copy monthly-performance-note" id="monthlyPerformanceNote">評価額合計は、対象銘柄すべての月次評価額が揃った月に表示します。入金額は記録済みの純入金を集計します。運用増減額では、新たに管理を始めた銘柄の初期評価額も差し引きます。</p>
         <p class="section-copy monthly-performance-note" id="monthlyPerformancePending" hidden>初期実績の反映済み年月が未確認の銘柄は、月別集計の対象外です。</p>
         <p class="section-copy" id="monthlyPerformanceEmpty" role="status" hidden>月別の運用実績はまだありません。</p>
-        <div class="table-wrap monthly-performance-wrap" id="monthlyPerformanceTable" hidden>
-          <table class="monthly-performance-table" role="table" aria-labelledby="monthlyPerformanceTitle" aria-describedby="monthlyPerformanceNote">
+        <div class="table-wrap performance-table-wrap" id="monthlyPerformanceTable" hidden>
+          <table class="performance-table" role="table" aria-labelledby="monthlyPerformanceTitle" aria-describedby="monthlyPerformanceNote">
             <thead role="rowgroup">
               <tr role="row" id="monthlyPerformanceColumns">
                 <th scope="col" role="columnheader">対象年月</th>
@@ -423,8 +445,8 @@
     </footer>
   </main>
 
-  <script src="ledger.js?v=20261202-step2"></script>
-  <script src="script.js?v=20261202-step2"></script>
+  <script src="ledger.js?v=20261202-step3"></script>
+  <script src="script.js?v=20261202-step3"></script>
   <script src="holdings.js?v=20261202"></script>
 </body>
 </html>

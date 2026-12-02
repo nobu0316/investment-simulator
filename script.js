@@ -1,8 +1,8 @@
 const LEGACY_STORAGE_KEY = "depositPowerCheckInputs";
 const STORAGE_KEY = "depositPowerCheckInputs.v2";
 const {
-  canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, monthlyPerformance,
-  pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange
+  canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance,
+  monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange
 } = InvestmentLedger;
 
 const defaults = {
@@ -52,9 +52,6 @@ const lineChartFallback = document.getElementById("lineChartFallback");
 const achievementChartFallback = document.getElementById("achievementChartFallback");
 const increaseScenarioChartFallback = document.getElementById("increaseScenarioChartFallback");
 const monthlyPerformanceRange = document.getElementById("monthlyPerformanceRange");
-const monthlyPerformanceRows = document.getElementById("monthlyPerformanceRows");
-const monthlyPerformanceLabels = [...document.getElementById("monthlyPerformanceColumns").cells].slice(1)
-  .map((cell) => cell.textContent);
 
 let lineChart;
 let achievementChart;
@@ -749,6 +746,7 @@ function render() {
   renderTargetPeriodSummary(values);
   renderSummary(values);
   renderConditionSummary(values);
+  if (getElement("growthTab").classList.contains("is-active")) renderGrowthHistory();
 
   const targetError = validateTargets();
   const hasData = hasSimulationData(targetError);
@@ -781,28 +779,74 @@ function render() {
   }
 }
 
-function renderMonthlyPerformance() {
-  const rows = monthlyPerformance(state.funds, currentYearMonth());
+function renderPerformanceRows(id, rows) {
+  const labels = [...getElement(`${id}Columns`).cells].slice(1).map((cell) => cell.textContent);
+  getElement(`${id}Rows`).innerHTML = rows.map(([heading, ...amounts]) => `<tr role="row">
+    <th scope="row" role="rowheader">${heading}</th>
+    ${amounts.map((amount, index) => `
+      <td role="cell"><span class="performance-table-label" aria-hidden="true">${labels[index]}</span><span>${amount}</span></td>
+    `).join("")}
+  </tr>`).join("");
+}
+
+function renderMonthlyPerformance(rows = monthlyPerformance(state.funds, currentYearMonth())) {
   const visible = monthlyPerformanceRange.value === "all" ? rows : rows.slice(0, 6);
   getElement("monthlyPerformanceEmpty").hidden = visible.length > 0;
   getElement("monthlyPerformanceTable").hidden = visible.length === 0;
   getElement("monthlyPerformancePending").hidden = !state.funds.some((fund) => !fund.startMonth);
 
-  monthlyPerformanceRows.innerHTML = visible.map((row) => {
-    const amounts = [
-      row.currentValue === null ? "未記録" : formatYen(row.currentValue),
-      row.monthlyDeposits === null ? "未記録" : formatYen(row.monthlyDeposits),
-      formatYen(row.totalDeposits),
-      row.valueChange === null ? "—" : formatSignedYen(row.valueChange),
-      row.investmentChange === null ? "—" : formatSignedYen(row.investmentChange)
+  renderPerformanceRows("monthlyPerformance", visible.map((row) => [
+    formatYearMonth(row.month),
+    row.currentValue === null ? "未記録" : formatYen(row.currentValue),
+    row.monthlyDeposits === null ? "未記録" : formatYen(row.monthlyDeposits),
+    formatYen(row.totalDeposits),
+    row.valueChange === null ? "—" : formatSignedYen(row.valueChange),
+    row.investmentChange === null ? "—" : formatSignedYen(row.investmentChange)
+  ]));
+}
+
+function renderPerformanceComparison(rows) {
+  const rates = ["rate1", "rate2", "rate3"].map((id) => {
+    const rate = state[id];
+    return getElement(id).value !== "" && Number.isFinite(rate) && rate >= 0 ? rate : null;
+  });
+  const comparison = compareMonthlyPerformance(rows, rates);
+  const first = comparison[0];
+  const latest = comparison.findLast((row) => row.currentValue !== null);
+  const period = getElement("performanceComparisonPeriod");
+  const status = getElement("performanceComparisonStatus");
+  const table = getElement("performanceComparisonTable");
+  getElement("performanceComparisonPending").hidden = !state.funds.some((fund) => !fund.startMonth);
+
+  period.hidden = !latest;
+  table.hidden = !latest;
+  if (!latest) {
+    status.hidden = false;
+    status.textContent = "対象銘柄すべての月次評価額が揃うと、比較を表示します。";
+    return;
+  }
+
+  period.textContent = `比較開始年月 ${formatYearMonth(first.month)} ／ 最新評価額の対象年月 ${formatYearMonth(latest.month)}`;
+  const gap = rows.findLast((row) => row.month > first.month && row.month <= latest.month && row.comparisonFlow === null);
+  status.hidden = !gap;
+  status.textContent = gap
+    ? `${formatYearMonth(gap.month)}の入金実績または追加銘柄の初期評価額を確認できないため、同月以降の想定評価額と差額は未確定です。`
+    : "";
+  renderPerformanceRows("performanceComparison", rates.map((rate, index) => {
+    const estimate = latest.estimates[index];
+    return [
+      rate === null ? "未設定" : formatPercent(rate),
+      estimate === null ? "未確定" : formatYen(estimate),
+      formatYen(latest.currentValue),
+      estimate === null ? "未確定" : formatSignedYen(latest.currentValue - estimate)
     ];
-    return `<tr role="row">
-      <th scope="row" role="rowheader">${formatYearMonth(row.month)}</th>
-      ${amounts.map((amount, index) => `
-        <td role="cell"><span class="monthly-performance-label" aria-hidden="true">${monthlyPerformanceLabels[index]}</span><span>${amount}</span></td>
-      `).join("")}
-    </tr>`;
-  }).join("");
+  }));
+}
+
+function renderGrowthHistory() {
+  const rows = monthlyPerformance(state.funds, currentYearMonth());
+  renderPerformanceComparison(rows);
+  renderMonthlyPerformance(rows);
 }
 
 function activateTab(tabId) {
@@ -817,14 +861,14 @@ function activateTab(tabId) {
     panel.classList.toggle("is-active", panel.id === tabId);
   });
 
-  if (tabId === "growthTab") renderMonthlyPerformance();
+  if (tabId === "growthTab") renderGrowthHistory();
   if (lineChart) lineChart.resize();
   if (achievementChart) achievementChart.resize();
   if (increaseScenarioChart) increaseScenarioChart.resize();
 }
 
 monthlyPerformanceRange.value = "recent";
-monthlyPerformanceRange.addEventListener("change", renderMonthlyPerformance);
+monthlyPerformanceRange.addEventListener("change", () => renderMonthlyPerformance());
 
 function initialTabId() {
   return hadSavedData && hasSimulationData() ? "checkTab" : "targetTab";

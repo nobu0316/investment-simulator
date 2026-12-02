@@ -505,7 +505,8 @@ textarea.plain-input {
   margin-top: 18px;
 }
 
-.monthly-performance-heading {
+.monthly-performance-heading,
+.performance-comparison-heading {
   margin-bottom: 8px;
 }
 
@@ -513,21 +514,26 @@ textarea.plain-input {
   min-width: 9rem;
 }
 
-.monthly-performance-note {
+.monthly-performance-note,
+.performance-comparison-note {
   margin: 0 0 12px;
 }
 
-.monthly-performance-table {
+.performance-comparison-period {
+  margin: 0 0 12px;
+}
+
+.performance-table {
   min-width: 0;
 }
 
-.monthly-performance-table th,
-.monthly-performance-table td {
+.performance-table th,
+.performance-table td {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.monthly-performance-label {
+.performance-table-label {
   display: none;
 }
 
@@ -944,16 +950,16 @@ button:disabled {
 }
 
 @media (max-width: 760px) {
-  .monthly-performance-wrap {
+  .performance-table-wrap {
     border: 0;
   }
 
-  .monthly-performance-table,
-  .monthly-performance-table tbody {
+  .performance-table,
+  .performance-table tbody {
     display: block;
   }
 
-  .monthly-performance-table thead {
+  .performance-table thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -961,25 +967,25 @@ button:disabled {
     clip-path: inset(50%);
   }
 
-  .monthly-performance-table tbody tr {
+  .performance-table tbody tr {
     display: block;
     padding: 10px 12px;
     border: 1px solid var(--line);
     border-radius: 8px;
   }
 
-  .monthly-performance-table tbody tr + tr {
+  .performance-table tbody tr + tr {
     margin-top: 8px;
   }
 
-  .monthly-performance-table th[scope="row"] {
+  .performance-table th[scope="row"] {
     display: block;
     padding: 0 0 6px;
     color: var(--accent-dark);
     background: transparent;
   }
 
-  .monthly-performance-table td {
+  .performance-table td {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
@@ -988,7 +994,7 @@ button:disabled {
     border: 0;
   }
 
-  .monthly-performance-label {
+  .performance-table-label {
     display: block;
     color: var(--muted);
     font-size: 0.85rem;

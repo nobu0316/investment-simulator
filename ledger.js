@@ -138,11 +138,11 @@ const InvestmentLedger = (() => {
       }
 
       const valueChange = currentValue === null || previousValue === null ? null : currentValue - previousValue;
-      const investmentChange = valueChange === null || missingDeposit || openingValue === null
-        ? null : valueChange - monthlyDeposits - openingValue;
+      const comparisonFlow = missingDeposit || openingValue === null ? null : monthlyDeposits + openingValue;
+      const investmentChange = valueChange === null || comparisonFlow === null ? null : valueChange - comparisonFlow;
       rows.push({
         month, currentValue, monthlyDeposits: hasDeposit ? monthlyDeposits : null, totalDeposits,
-        valueChange, investmentChange
+        valueChange, investmentChange, comparisonFlow
       });
       previousValue = currentValue;
       if (month === throughMonth) break;
@@ -232,19 +232,42 @@ const InvestmentLedger = (() => {
     });
   }
 
-  function project(initialValue, deposits, annualRate, monthlyExtra = 0) {
-    const multiplier = 1 + annualRate / 1200;
+  function projectBalances(initialValue, deposits, multiplier, monthlyExtra = 0) {
     const series = [initialValue];
     let balance = initialValue;
     for (const deposit of deposits) {
-      balance = balance * multiplier + deposit + monthlyExtra;
+      balance = balance === null || deposit === null ? null : balance * multiplier + deposit + monthlyExtra;
       series.push(balance);
     }
     return series;
   }
 
-  return { canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, importLegacyFunds,
-    monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange };
+  function project(initialValue, deposits, annualRate, monthlyExtra = 0) {
+    return projectBalances(initialValue, deposits, 1 + annualRate / 1200, monthlyExtra);
+  }
+
+  function compareMonthlyPerformance(rows, annualRates) {
+    const startIndex = rows.findLastIndex((row) => row.currentValue !== null);
+    if (startIndex < 0) return [];
+
+    const months = rows.slice(0, startIndex + 1).reverse();
+    const flows = months.slice(1).map((row) => row.comparisonFlow);
+    const projections = annualRates.map((rate) => {
+      if (!Number.isFinite(rate) || rate < 0) return null;
+      const multiplier = (1 + rate / 100) ** (1 / 12);
+      return projectBalances(months[0].currentValue, flows, multiplier);
+    });
+
+    return months.map(({ month, currentValue }, index) => ({
+      month,
+      currentValue,
+      estimates: projections.map((series) => Number.isFinite(series?.[index]) ? series[index] : null)
+    }));
+  }
+
+  return { canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits,
+    fundBalance, importLegacyFunds, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
+    recordValuation, regularAmount, scheduledChange };
 })();
 
 if (typeof module !== "undefined") module.exports = InvestmentLedger;

@@ -1,0 +1,191 @@
+const InvestmentLedger = (() => {
+  function regularAmount(fund, month) {
+    return fund.schedule.reduce((amount, change) => change.month <= month ? change.amount : amount, 0);
+  }
+
+  function scheduledChange(fund, month, amount, updatedAt) {
+    if (month < fund.startMonth || (fund.baseline && month <= fund.baseline.throughMonth)) {
+      throw new Error("積立額の適用年月は積立開始月以降を指定してください。");
+    }
+    const change = { month, amount, updatedAt };
+    fund.schedule = [...fund.schedule.filter((entry) => entry.month !== month), change]
+      .sort((first, second) => first.month.localeCompare(second.month));
+    fund.scheduleHistory.push(change);
+  }
+
+  function createFund({ id, name, accountType, memo }, startMonth, amount, updatedAt, baseline = null) {
+    const fund = { id, name, accountType, memo, startMonth, baseline, schedule: [], scheduleHistory: [], records: {} };
+    if (startMonth) scheduledChange(fund, startMonth, amount, updatedAt);
+    return fund;
+  }
+
+  function importLegacyFunds(saved) {
+    const legacyFunds = Array.isArray(saved.funds) ? saved.funds : (
+      ["currentValue", "totalDeposits", "monthlyContribution"].some((key) => key in saved)
+        ? [{
+          id: "migrated-total", name: "合計入力", accountType: "その他", memo: "以前の入力値から作成",
+          currentValue: saved.currentValue, investedAmount: saved.totalDeposits,
+          monthlyContribution: saved.monthlyContribution
+        }]
+        : []
+    );
+    const usedIds = new Set();
+    const amount = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+    return legacyFunds.map((item, index) => {
+      let id = String(item.id || `legacy-${index}`);
+      while (usedIds.has(id)) id += "-legacy";
+      usedIds.add(id);
+      return createFund({
+        id, name: item.name || "名称未設定", accountType: item.accountType || "その他", memo: item.memo || ""
+      }, null, 0, null, {
+        throughMonth: null,
+        currentValue: amount(item.currentValue),
+        investedAmount: amount(item.investedAmount),
+        legacyMonthlyAmount: amount(item.monthlyContribution)
+      });
+    });
+  }
+
+  function confirmBaseline(fund, throughMonth, updatedAt) {
+    if (!fund.baseline || fund.startMonth) throw new Error("初期実績は確認済みです。");
+    const { legacyMonthlyAmount, ...baseline } = fund.baseline;
+    fund.baseline = { ...baseline, throughMonth, updatedAt };
+    fund.startMonth = addMonth(throughMonth);
+    scheduledChange(fund, fund.startMonth, legacyMonthlyAmount, updatedAt);
+  }
+
+  function profitFrom(currentValue, investedAmount) {
+    const profit = currentValue === null ? null : currentValue - investedAmount;
+    return {
+      profit,
+      profitRate: profit === null || investedAmount === 0 ? null : profit / investedAmount * 100
+    };
+  }
+
+  function refreshRecords(fund) {
+    let investedAmount = fund.baseline?.investedAmount ?? 0;
+    for (const month of Object.keys(fund.records).sort()) {
+      const record = fund.records[month];
+      investedAmount += (record.regularAmount ?? 0) + (record.extraAmount ?? 0);
+      Object.assign(record, { investedAmount, ...profitFrom(record.currentValue, investedAmount) });
+    }
+  }
+
+  function fundBalance(fund) {
+    let currentValue = fund.baseline?.currentValue ?? null;
+    let valuationMonth = fund.baseline?.throughMonth ?? null;
+    let investedAmount = fund.baseline?.investedAmount ?? 0;
+    let depositMonth = null;
+    for (const month of Object.keys(fund.records).sort()) {
+      const record = fund.records[month];
+      investedAmount = record.investedAmount;
+      if (record.regularAmount !== null || record.extraAmount !== null) depositMonth = month;
+      if (record.currentValue !== null) {
+        currentValue = record.currentValue;
+        valuationMonth = month;
+      }
+    }
+    return { currentValue, valuationMonth, investedAmount, depositMonth, ...profitFrom(currentValue, investedAmount) };
+  }
+
+  function addMonth(month) {
+    const year = Number(month.slice(0, 4));
+    const monthNumber = Number(month.slice(5));
+    return monthNumber === 12
+      ? `${String(year + 1).padStart(4, "0")}-01`
+      : `${month.slice(0, 4)}-${String(monthNumber + 1).padStart(2, "0")}`;
+  }
+
+  function canValue(fund, month) {
+    return Boolean(month && fund.startMonth && (
+      month >= fund.startMonth || month === fund.baseline?.throughMonth
+    ));
+  }
+
+  function pendingDeposits(fund, throughMonth) {
+    const deposits = [];
+    if (!fund.startMonth || throughMonth < fund.startMonth) return deposits;
+    for (let month = fund.startMonth; month <= throughMonth; month = addMonth(month)) {
+      if (!fund.records[month]) deposits.push({ month, amount: regularAmount(fund, month) });
+      if (month === throughMonth) break;
+    }
+    return deposits;
+  }
+
+  function recordValuation(fund, month, currentValue, updatedAt) {
+    if (!canValue(fund, month)) throw new Error("この年月の評価額は登録できません。");
+    for (const deposit of pendingDeposits(fund, month)) {
+      fund.records[deposit.month] = {
+        month: deposit.month,
+        updatedAt,
+        regularAmount: deposit.amount,
+        extraAmount: 0,
+        currentValue: null
+      };
+    }
+    fund.records[month] = {
+      regularAmount: null,
+      extraAmount: null,
+      ...fund.records[month],
+      month,
+      currentValue,
+      updatedAt
+    };
+    refreshRecords(fund);
+  }
+
+  function recordDeposit(fund, month, regularAmount, extraAmount, updatedAt) {
+    if (!fund.startMonth || month < fund.startMonth) {
+      throw new Error("入金実績は積立開始月以降の年月を指定してください。");
+    }
+    fund.records[month] = {
+      currentValue: null,
+      ...fund.records[month],
+      month,
+      regularAmount,
+      extraAmount,
+      updatedAt
+    };
+    refreshRecords(fund);
+  }
+
+  function forecastDeposits(funds, currentMonth, months) {
+    const changes = new Map();
+    let total = 0;
+    for (const fund of funds) {
+      const schedule = fund.startMonth ? fund.schedule : [{ month: currentMonth, amount: fund.baseline.legacyMonthlyAmount }];
+      let previous = 0;
+      for (const change of schedule) {
+        const difference = change.amount - previous;
+        if (change.month <= currentMonth) {
+          total += difference;
+        } else {
+          changes.set(change.month, (changes.get(change.month) ?? 0) + difference);
+        }
+        previous = change.amount;
+      }
+    }
+    let month = currentMonth;
+    return Array.from({ length: months }, () => {
+      month = addMonth(month);
+      total += changes.get(month) ?? 0;
+      return total;
+    });
+  }
+
+  function project(initialValue, deposits, annualRate, monthlyExtra = 0) {
+    const multiplier = 1 + annualRate / 1200;
+    const series = [initialValue];
+    let balance = initialValue;
+    for (const deposit of deposits) {
+      balance = balance * multiplier + deposit + monthlyExtra;
+      series.push(balance);
+    }
+    return series;
+  }
+
+  return { addMonth, canValue, confirmBaseline, createFund, forecastDeposits, fundBalance, importLegacyFunds,
+    pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange };
+})();
+
+if (typeof module !== "undefined") module.exports = InvestmentLedger;

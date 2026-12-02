@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261202">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -83,85 +83,24 @@
       <section class="input-panel">
         <div class="panel-heading">
           <h2>保有銘柄・積立設定</h2>
-          <p class="section-copy">銘柄ごとの評価額、入金額、毎月積立額を登録します。</p>
+        </div>
+        <div id="migrationPanel" class="migration-panel" hidden>
+          <h3>初期実績の確認</h3>
+          <p>引き継いだ累計入金額が何月分まで含まれているか、銘柄ごとに指定してください。その翌月から積立額を自動加算できます。</p>
+          <div id="migrationFunds"></div>
         </div>
 
-        <form class="fund-form" id="fundForm" novalidate>
-          <input type="hidden" id="fundId">
-
-          <label class="field">
-            <span>銘柄名</span>
-            <input class="plain-input" type="text" id="fundName" required>
+        <form id="monthlyForm">
+          <h3>毎月の評価額更新</h3>
+          <p class="section-copy">積立購入完了後に更新してください。</p>
+          <label class="field month-field">
+            <span>更新対象年月</span>
+            <input class="plain-input" type="month" id="valuationMonth" required>
           </label>
-
-          <label class="field">
-            <span>口座区分</span>
-            <select class="plain-input" id="accountType">
-              <option value="NISA">NISA</option>
-              <option value="特定">特定</option>
-              <option value="iDeCo">iDeCo</option>
-              <option value="その他">その他</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span>現在評価額</span>
-            <div class="input-with-unit">
-              <input type="number" id="fundCurrentValue" min="0" step="10000" inputmode="numeric" required>
-              <span>円</span>
-            </div>
-          </label>
-
-          <label class="field">
-            <span>これまでの入金額</span>
-            <div class="input-with-unit">
-              <input type="number" id="fundInvestedAmount" min="0" step="10000" inputmode="numeric" required>
-              <span>円</span>
-            </div>
-          </label>
-
-          <label class="field">
-            <span>毎月積立額</span>
-            <div class="input-with-unit">
-              <input type="number" id="fundMonthlyContribution" min="0" step="1000" inputmode="numeric" required>
-              <span>円</span>
-            </div>
-          </label>
-
-          <label class="field memo-field">
-            <span>メモ</span>
-            <textarea class="plain-input" id="fundMemo" rows="3"></textarea>
-          </label>
-
-          <div class="form-actions">
-            <button class="primary-button" type="submit" id="fundSubmitButton">銘柄を追加</button>
-            <button class="ghost-button" type="button" id="fundCancelButton">キャンセル</button>
-          </div>
+          <div class="holding-grid" id="monthlyFunds"></div>
+          <p id="fundStatus" class="fund-feedback" role="status"></p>
+          <button class="primary-button monthly-submit" id="monthlySubmit" type="submit">すべての評価額を更新</button>
         </form>
-      </section>
-
-      <section class="table-section">
-        <div class="section-heading">
-          <h2>銘柄一覧</h2>
-        </div>
-        <div class="table-wrap">
-          <table class="fund-table">
-            <thead>
-              <tr>
-                <th>銘柄名</th>
-                <th>口座区分</th>
-                <th>現在評価額</th>
-                <th>これまでの入金額</th>
-                <th>評価損益</th>
-                <th>損益率</th>
-                <th>毎月積立額</th>
-                <th>編集</th>
-                <th>削除</th>
-              </tr>
-            </thead>
-            <tbody id="fundTableBody"></tbody>
-          </table>
-        </div>
       </section>
 
       <section class="result-panel total-panel" aria-live="polite">
@@ -170,14 +109,159 @@
         </div>
         <div class="summary-grid" id="summaryGrid"></div>
       </section>
+
+      <details class="input-panel holding-section" id="settingsSection">
+        <summary>銘柄追加・積立額変更</summary>
+        <section class="holding-subsection">
+          <h3 id="fundFormHeading">銘柄追加</h3>
+          <form class="fund-form" id="fundForm">
+            <input type="hidden" id="fundId">
+            <label class="field">
+              <span>銘柄名</span>
+              <input class="plain-input" type="text" id="fundName" required>
+            </label>
+            <label class="field">
+              <span>口座区分</span>
+              <select class="plain-input" id="accountType">
+                <option value="NISA">NISA</option>
+                <option value="特定">特定</option>
+                <option value="iDeCo">iDeCo</option>
+                <option value="その他">その他</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>メモ</span>
+              <textarea class="plain-input" id="fundMemo" rows="2"></textarea>
+            </label>
+            <div class="fund-form form-span" id="newFundFields">
+              <label class="field">
+                <span>積立開始月</span>
+                <input class="plain-input" type="month" id="fundStartMonth" required>
+              </label>
+              <label class="field">
+                <span>毎月積立額</span>
+                <div class="input-with-unit">
+                  <input type="number" id="fundMonthlyContribution" min="0" step="1" inputmode="numeric" value="0" required>
+                  <span>円</span>
+                </div>
+              </label>
+              <details class="form-span initial-values" id="initialValues">
+                <summary>すでに保有している銘柄の残高を登録</summary>
+                <div class="fund-form">
+                  <label class="field">
+                    <span>累計入金額の反映済み年月</span>
+                    <input class="plain-input" type="month" id="fundBaselineMonth">
+                  </label>
+                  <label class="field">
+                    <span>累計入金額</span>
+                    <div class="input-with-unit">
+                      <input type="number" id="fundInvestedAmount" min="0" step="1" inputmode="numeric">
+                      <span>円</span>
+                    </div>
+                  </label>
+                  <label class="field">
+                    <span>評価額</span>
+                    <div class="input-with-unit">
+                      <input type="number" id="fundCurrentValue" min="0" step="1" inputmode="numeric">
+                      <span>円</span>
+                    </div>
+                  </label>
+                </div>
+              </details>
+            </div>
+            <p class="fund-feedback form-span" id="fundFormStatus" role="status"></p>
+            <div class="form-actions form-span">
+              <button class="primary-button" type="submit" id="fundSubmitButton">銘柄を追加</button>
+              <button class="ghost-button" type="button" id="fundCancelButton" hidden>キャンセル</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="holding-subsection">
+          <h3>積立額の変更</h3>
+          <p class="section-copy">適用年月からの積立予定を変更します。0円で積立を停止できます。</p>
+          <form class="fund-form" id="scheduleForm">
+            <label class="field">
+              <span>銘柄</span>
+              <select class="plain-input" id="scheduleFund" required></select>
+            </label>
+            <label class="field">
+              <span>変更適用年月</span>
+              <input class="plain-input" type="month" id="scheduleMonth" required>
+            </label>
+            <label class="field">
+              <span>変更後の毎月積立額</span>
+              <div class="input-with-unit">
+                <input type="number" id="scheduleAmount" min="0" step="1" inputmode="numeric" required>
+                <span>円</span>
+              </div>
+            </label>
+            <p class="fund-feedback form-span" id="scheduleStatus" role="status"></p>
+            <div class="form-actions form-span">
+              <button class="primary-button" id="scheduleSubmit" type="submit">積立額の変更を保存</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="holding-subsection">
+          <h3>銘柄一覧</h3>
+          <div class="holding-grid" id="fundList"></div>
+        </section>
+      </details>
+
+      <details class="input-panel holding-section">
+        <summary>更新履歴</summary>
+        <div class="holding-subsection">
+          <label class="field month-field">
+            <span>表示する銘柄</span>
+            <select class="plain-input" id="historyFund"></select>
+          </label>
+          <div id="historyRecords"></div>
+        </div>
+      </details>
+
+      <details class="input-panel holding-section" id="depositSection">
+        <summary>臨時入金・入金実績の修正</summary>
+        <form class="fund-form holding-subsection" id="depositForm">
+          <p class="section-copy form-span">当月の実際の金額を入力してください。積立購入がなかった月は当月積立額を0円にします。すでに登録済みの場合は、その月の入金額を上書きします。</p>
+          <label class="field">
+            <span>銘柄</span>
+            <select class="plain-input" id="depositFund" required></select>
+          </label>
+          <label class="field">
+            <span>対象年月</span>
+            <input class="plain-input" type="month" id="depositMonth" required>
+          </label>
+          <div class="form-span fund-form">
+            <label class="field">
+              <span>当月積立額</span>
+              <div class="input-with-unit">
+                <input type="number" id="depositRegular" min="0" step="1" inputmode="numeric" required>
+                <span>円</span>
+              </div>
+            </label>
+            <label class="field">
+              <span>臨時入金額</span>
+              <div class="input-with-unit">
+                <input type="number" id="depositExtra" min="0" step="1" inputmode="numeric" required>
+                <span>円</span>
+              </div>
+            </label>
+          </div>
+          <p class="fund-feedback form-span" id="depositStatus" role="status"></p>
+          <div class="form-actions form-span">
+            <button class="primary-button" id="depositSubmit" type="submit">入金実績を保存</button>
+          </div>
+        </form>
+      </details>
     </section>
 
     <section class="tab-panel" id="growthTab">
       <section class="chart-section">
         <div class="section-heading">
           <div>
-            <h2>今の積立額で続けた場合の資産推移</h2>
-            <p class="section-copy">銘柄一覧の合計値を使って、元本、各利回り、目標金額ラインを表示します。</p>
+            <h2>登録済みの積立予定での資産推移</h2>
+            <p class="section-copy">翌月から目標達成月までの積立予定を、変更適用年月に合わせて反映します。</p>
           </div>
         </div>
         <div class="chart-grid">
@@ -202,7 +286,7 @@
           </div>
           <div class="quick-actions">
             <button class="ghost-button" type="button" data-go-tab="targetTab">目標設定を変更</button>
-            <button class="ghost-button" type="button" data-go-tab="fundsTab">銘柄・積立額を更新</button>
+            <button class="ghost-button" type="button" data-go-tab="fundsTab">評価額を更新</button>
           </div>
         </div>
         <div class="summary-grid condition-summary-grid" id="conditionSummaryGrid"></div>
@@ -233,8 +317,8 @@
                   <th>利回り</th>
                   <th>目標達成月時点の予測額</th>
                   <th>目標との差額</th>
-                  <th>目標達成に必要な毎月積立額</th>
-                  <th>現在の毎月積立額との差額</th>
+                  <th>必要積立額（試算の初月）</th>
+                  <th>積立予定に対する毎月の追加額</th>
                   <th>判定</th>
                 </tr>
               </thead>
@@ -247,7 +331,7 @@
           <div class="section-heading">
             <div>
               <h2>入金額増額シナリオ</h2>
-              <p class="section-copy">現在の毎月積立額合計に増額分を足した場合の目標達成月時点の予測額です。</p>
+              <p class="section-copy">登録済みの積立予定に毎月同じ金額を追加した場合の予測額です。</p>
             </div>
           </div>
 
@@ -282,7 +366,7 @@
               <thead>
                 <tr>
                   <th>シナリオ</th>
-                  <th>毎月積立額</th>
+                  <th>毎月の追加額</th>
                   <th id="scenarioRate1Header">利回り1の予測額</th>
                   <th id="scenarioRate2Header">利回り2の予測額</th>
                   <th id="scenarioRate3Header">利回り3の予測額</th>
@@ -308,6 +392,8 @@
     </footer>
   </main>
 
-  <script src="script.js?v=20260506-tabs"></script>
+  <script src="ledger.js?v=20261202"></script>
+  <script src="script.js?v=20261202"></script>
+  <script src="holdings.js?v=20261202"></script>
 </body>
 </html>

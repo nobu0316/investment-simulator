@@ -1,8 +1,8 @@
 const LEGACY_STORAGE_KEY = "depositPowerCheckInputs";
 const STORAGE_KEY = "depositPowerCheckInputs.v2";
 const {
-  addMonth, canValue, confirmBaseline, createFund, forecastDeposits, fundBalance, pendingDeposits, profitFrom, project,
-  recordDeposit, recordValuation, regularAmount, scheduledChange
+  canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, pendingDeposits, profitFrom,
+  project, recordDeposit, recordValuation, regularAmount, scheduledChange
 } = InvestmentLedger;
 
 const defaults = {
@@ -303,11 +303,15 @@ function aggregateFunds(month) {
     total.currentValue += balance.currentValue ?? 0;
     total.totalDeposits += balance.investedAmount;
     total.monthlyContribution += fund.startMonth ? regularAmount(fund, month) : fund.baseline.legacyMonthlyAmount;
+    total.hasMissingValuation ||= balance.currentValue === null;
+    total.hasUnvaluedDeposits ||= balance.currentValue === null && balance.investedAmount > 0;
     return total;
   }, {
     currentValue: 0,
     totalDeposits: 0,
-    monthlyContribution: 0
+    monthlyContribution: 0,
+    hasMissingValuation: false,
+    hasUnvaluedDeposits: false
   });
 }
 
@@ -336,13 +340,10 @@ function futureValue(values, annualRate, monthlyExtra = 0) {
 
 function chartMonthPoints(targetMonths) {
   const points = [];
-  for (let months = 0; months <= targetMonths; months += 12) {
-    points.push(months);
+  for (let month = 0; month <= targetMonths; month += 12) {
+    points.push(month);
   }
-
-  if (points[points.length - 1] !== targetMonths) {
-    points.push(targetMonths);
-  }
+  if (points.at(-1) !== targetMonths) points.push(targetMonths);
   return points;
 }
 
@@ -432,13 +433,13 @@ function getIncreaseScenarioResults(values) {
 }
 
 function renderSummary(values) {
-  const { profit, profitRate } = profitFrom(values.currentValue, values.totalDeposits);
+  const { profit, profitRate } = profitFrom(values.hasUnvaluedDeposits ? null : values.currentValue, values.totalDeposits);
   const profitClass = profit >= 0 ? "profit-positive" : "profit-negative";
 
   const items = [
     ["現在評価額合計", formatYen(values.currentValue)],
     ["累計入金額合計", formatYen(values.totalDeposits)],
-    ["評価損益合計", formatSignedYen(profit), profitClass],
+    ["評価損益合計", profit === null ? "—" : formatSignedYen(profit), profitClass],
     ["損益率", profitRate === null ? "—" : formatPercent(profitRate), profitClass],
     ["今月の積立予定合計", formatYen(values.monthlyContribution)]
   ];
@@ -449,6 +450,9 @@ function renderSummary(values) {
       <strong class="${className}">${value}</strong>
     </div>
   `).join("");
+  const note = getElement("summaryNote");
+  note.hidden = !values.hasMissingValuation;
+  note.textContent = "評価額合計には、登録済みの評価額を集計しています。";
 }
 
 function renderTargetPeriodSummary(values) {

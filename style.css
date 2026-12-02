@@ -27,8 +27,14 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .app-shell {
@@ -238,10 +244,6 @@ h2 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
-}
-
-.memo-field {
-  grid-column: span 2;
 }
 
 .form-actions {
@@ -510,10 +512,6 @@ table {
   background: #fff;
 }
 
-.fund-table {
-  min-width: 1120px;
-}
-
 th,
 td {
   padding: 14px 12px;
@@ -624,6 +622,226 @@ tr:last-child td {
   text-align: center;
 }
 
+.holding-section {
+  margin-top: 14px;
+}
+
+.holding-section > summary,
+.initial-values > summary {
+  padding: 10px 0;
+  color: var(--accent-dark);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.holding-section > summary {
+  min-height: 44px;
+}
+
+.holding-subsection {
+  margin-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.holding-subsection h3,
+#monthlyForm h3,
+.migration-panel h3 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.holding-subsection > .fund-form,
+.month-field {
+  margin-top: 14px;
+}
+
+.month-field {
+  max-width: 255px;
+  margin-bottom: 14px;
+}
+
+.holding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  gap: 12px;
+}
+
+.holding-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.holding-card h4,
+.holding-account,
+.holding-note {
+  margin: 0;
+}
+
+.holding-account,
+.holding-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.fund-memo {
+  white-space: pre-wrap;
+}
+
+.holding-figures {
+  display: grid;
+  gap: 5px;
+  margin: 4px 0;
+}
+
+.holding-figures div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.holding-figures dt,
+.deposit-preview > span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.holding-figures dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 700;
+}
+
+.deposit-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin: 4px 0;
+  padding: 10px;
+  border-radius: 6px;
+  color: var(--accent-dark);
+  background: var(--surface-soft);
+}
+
+.deposit-preview .holding-note {
+  flex-basis: 100%;
+}
+
+.deposit-breakdown summary {
+  padding: 5px 0;
+  cursor: pointer;
+}
+
+.deposit-breakdown ul {
+  margin: 2px 0;
+  padding-left: 22px;
+}
+
+.holding-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.holding-card button {
+  justify-self: start;
+}
+
+.holding-actions button,
+.holding-subsection button,
+.migration-form button,
+.monthly-submit {
+  min-height: 44px;
+}
+
+.monthly-submit {
+  margin-top: 12px;
+}
+
+.form-span {
+  grid-column: 1 / -1;
+}
+
+.fund-feedback {
+  margin: 8px 0 0;
+  color: var(--accent-dark);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.fund-feedback:empty {
+  margin: 0;
+}
+
+.fund-feedback.has-error {
+  color: var(--danger);
+}
+
+.migration-panel {
+  margin: 0 0 18px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.migration-panel > p {
+  margin-bottom: 12px;
+  line-height: 1.6;
+}
+
+.migration-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(165px, auto) auto;
+  align-items: end;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.migration-form .fund-feedback {
+  grid-column: 1 / -1;
+}
+
+.history-baseline {
+  margin-bottom: 12px;
+  background: var(--surface-soft);
+}
+
+#historyRecords .schedule-history-heading,
+#summaryNote {
+  margin-top: 16px;
+}
+
+.schedule-history {
+  margin: 0;
+  padding-left: 24px;
+}
+
+.schedule-history li {
+  padding: 5px 0;
+}
+
+.schedule-history span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
 @media (max-width: 900px) {
   .app-header,
   .layout,
@@ -677,6 +895,26 @@ tr:last-child td {
     min-height: 48px;
     padding: 10px 12px;
   }
+
+  #fundsTab input,
+  #fundsTab select,
+  #fundsTab textarea {
+    font-size: 1rem;
+  }
+
+  .monthly-submit,
+  .month-field {
+    width: 100%;
+    max-width: none;
+  }
+
+  .migration-form {
+    grid-template-columns: 1fr;
+  }
+
+  #fundsTab .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 760px) {
@@ -686,17 +924,13 @@ tr:last-child td {
     grid-template-columns: 1fr;
   }
 
-  .memo-field {
-    grid-column: auto;
-  }
-
   .form-actions {
     align-items: stretch;
     flex-direction: column;
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 330px) {
   .tab-nav {
     grid-template-columns: 1fr;
   }

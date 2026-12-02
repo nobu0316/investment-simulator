@@ -97,15 +97,19 @@ const InvestmentLedger = (() => {
   }
 
   function canValue(fund, month) {
-    return Boolean(month && fund.startMonth && (
-      month >= fund.startMonth || month === fund.baseline?.throughMonth
-    ));
+    return Boolean(month && fund.startMonth && month >= (fund.baseline?.throughMonth ?? fund.startMonth));
+  }
+
+  function firstActualMonth(fund) {
+    if (!fund.startMonth) return null;
+    return fund.baseline ? addMonth(fund.baseline.throughMonth) : fund.startMonth;
   }
 
   function pendingDeposits(fund, throughMonth) {
     const deposits = [];
-    if (!fund.startMonth || throughMonth < fund.startMonth) return deposits;
-    for (let month = fund.startMonth; month <= throughMonth; month = addMonth(month)) {
+    const firstMonth = firstActualMonth(fund);
+    if (!firstMonth || throughMonth < firstMonth) return deposits;
+    for (let month = firstMonth; month <= throughMonth; month = addMonth(month)) {
       if (!fund.records[month]) deposits.push({ month, amount: regularAmount(fund, month) });
       if (month === throughMonth) break;
     }
@@ -135,8 +139,9 @@ const InvestmentLedger = (() => {
   }
 
   function recordDeposit(fund, month, regularAmount, extraAmount, updatedAt) {
-    if (!fund.startMonth || month < fund.startMonth) {
-      throw new Error("入金実績は積立開始月以降の年月を指定してください。");
+    const firstMonth = firstActualMonth(fund);
+    if (!firstMonth || month < firstMonth) {
+      throw new Error("初期実績がある場合は反映済み年月の翌月以降、その他は積立開始月以降を指定してください。");
     }
     fund.records[month] = {
       currentValue: null,
@@ -184,7 +189,7 @@ const InvestmentLedger = (() => {
     return series;
   }
 
-  return { addMonth, canValue, confirmBaseline, createFund, forecastDeposits, fundBalance, importLegacyFunds,
+  return { canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, importLegacyFunds,
     pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange };
 })();
 

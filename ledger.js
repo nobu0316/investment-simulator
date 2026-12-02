@@ -265,9 +265,77 @@ const InvestmentLedger = (() => {
     }));
   }
 
+  function simulationAdditionalAmount(record, rate = record?.baseRate) {
+    if (!Number.isFinite(rate)) return null;
+    return record?.results?.find((result) => result.rate === rate && Number.isFinite(result.additionalMonthly))
+      ?.additionalMonthly ?? null;
+  }
+
+  function simulationComparableRates(records) {
+    const counts = new Map();
+    for (const record of records) {
+      const rates = new Set((record.results ?? []).filter((result) =>
+        Number.isFinite(result.rate) && Number.isFinite(result.additionalMonthly)).map((result) => result.rate));
+      for (const rate of rates) counts.set(rate, (counts.get(rate) ?? 0) + 1);
+    }
+    return [...counts].filter(([, count]) => count >= 2).map(([rate]) => rate).sort((a, b) => a - b);
+  }
+
+  function simulationChartPoints(records, limit, fixedRate) {
+    if (!records.length) return [];
+    const byMonth = new Map(records.map((record) => [record.month, record]));
+    const end = records.at(-1).month;
+    const points = [];
+    for (let month = records[0].month; month <= end; month = addMonth(month)) {
+      const record = byMonth.get(month);
+      points.push({ month, amount: simulationAdditionalAmount(record, fixedRate ?? record?.baseRate) });
+      if (month === end) break;
+    }
+    return limit ? points.slice(-limit) : points;
+  }
+
+  function compareContributionPlans(previous, current, fromMonth) {
+    const beforeByFund = new Map(previous.map((fund) => [fund.id, fund]));
+    const afterByFund = new Map(current.map((fund) => [fund.id, fund]));
+    const ids = new Set([...beforeByFund.keys(), ...afterByFund.keys()]);
+    const months = new Set([fromMonth]);
+    for (const fund of [...previous, ...current]) {
+      for (const change of fund.schedule) {
+        if (change.month >= fromMonth) months.add(change.month);
+      }
+    }
+
+    const changes = [];
+    let hasSameTotalChanges = false;
+    let lastDifference = null;
+    for (const month of [...months].sort()) {
+      let before = 0;
+      let after = 0;
+      let hasFundChange = false;
+      for (const id of ids) {
+        const oldFund = beforeByFund.get(id);
+        const newFund = afterByFund.get(id);
+        const oldAmount = oldFund ? regularAmount(oldFund, month) : 0;
+        const newAmount = newFund ? regularAmount(newFund, month) : 0;
+        before += oldAmount;
+        after += newAmount;
+        hasFundChange ||= oldAmount !== newAmount;
+      }
+      if (before === after) {
+        hasSameTotalChanges ||= hasFundChange;
+        lastDifference = null;
+      } else if (lastDifference?.before !== before || lastDifference?.after !== after) {
+        lastDifference = { month, before, after };
+        changes.push(lastDifference);
+      }
+    }
+    return { changes, hasSameTotalChanges };
+  }
+
   return { canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits,
     fundBalance, importLegacyFunds, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
-    recordValuation, regularAmount, scheduledChange };
+    recordValuation, regularAmount, scheduledChange, simulationAdditionalAmount, simulationChartPoints,
+    simulationComparableRates, compareContributionPlans };
 })();
 
 if (typeof module !== "undefined") module.exports = InvestmentLedger;

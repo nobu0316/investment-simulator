@@ -133,8 +133,16 @@ h2 {
   padding-inline: 4px;
 }
 
-.growth-deposit-panel {
-  margin-top: 18px;
+#growthDepositPanel .deposit-power-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.deposit-power-note {
+  margin-bottom: 12px;
+}
+
+.deposit-power-table td:last-child {
+  text-align: left;
 }
 
 .growth-forecast-table {
@@ -1028,7 +1036,8 @@ button:disabled {
   }
 
   #fundsTab .summary-grid,
-  #growthSummaryGrid {
+  #growthSummaryGrid,
+  #growthDepositPanel .deposit-power-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

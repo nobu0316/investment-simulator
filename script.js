@@ -3,8 +3,10 @@ const PREVIOUS_STORAGE_KEY = "depositPowerCheckInputs.v2";
 const STORAGE_KEY = "depositPowerCheckInputs.v3";
 const MONTHLY_SIMULATION_VERSION = 1;
 const {
-  canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance,
-  monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange
+  canValue, compareContributionPlans, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth,
+  forecastDeposits, fundBalance, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
+  recordValuation, regularAmount, scheduledChange, simulationAdditionalAmount, simulationChartPoints,
+  simulationComparableRates
 } = InvestmentLedger;
 
 const defaults = {
@@ -58,6 +60,7 @@ const growthTabNav = growthTab.querySelector(".growth-tab-nav");
 const growthTabs = [...growthTabNav.querySelectorAll("[role='tab']")];
 const growthTabPanels = growthTab.querySelectorAll(".growth-tab-panel");
 const growthPerformancePanel = document.getElementById("growthPerformancePanel");
+const growthDepositPanel = document.getElementById("growthDepositPanel");
 const forecastContent = document.getElementById("growthForecastContent");
 const forecastMessage = document.getElementById("growthForecastMessage");
 const scenarioChartDetails = document.querySelector(".scenario-chart-details");
@@ -69,12 +72,15 @@ const performanceChartControls = document.getElementById("performanceChartContro
 const performanceChartRange = document.getElementById("performanceChartRange");
 const performanceChartRate1 = document.getElementById("performanceChartRate1");
 const performanceChartRate3 = document.getElementById("performanceChartRate3");
+const depositPowerRate = document.getElementById("depositPowerRate");
+const depositPowerRange = document.getElementById("depositPowerRange");
 
 let lineChart;
 let achievementChart;
 let increaseScenarioChart;
 let performanceChart;
 let performanceChartData;
+let depositPowerChart;
 let savedStateRaw = null;
 let storageLoadError = null;
 
@@ -630,6 +636,15 @@ function getIncreaseScenarioResults(values) {
   });
 }
 
+function summaryMarkup(items) {
+  return items.map(([label, value, className = ""]) => `
+    <div class="summary-item">
+      <span>${label}</span>
+      <strong class="${className}">${value}</strong>
+    </div>
+  `).join("");
+}
+
 function renderSummary(values) {
   const { profit, profitRate } = profitFrom(values.hasUnvaluedDeposits ? null : values.currentValue, values.totalDeposits);
   const profitClass = profit >= 0 ? "profit-positive" : "profit-negative";
@@ -642,12 +657,7 @@ function renderSummary(values) {
     ["今月の積立予定合計", formatYen(values.monthlyContribution)]
   ];
 
-  const summary = items.map(([label, value, className = ""]) => `
-    <div class="summary-item">
-      <span>${label}</span>
-      <strong class="${className}">${value}</strong>
-    </div>
-  `).join("");
+  const summary = summaryMarkup(items);
   summaryGrid.innerHTML = summary;
   getElement("growthSummaryGrid").innerHTML = summary;
   for (const id of ["summaryNote", "growthSummaryNote"]) {
@@ -953,6 +963,7 @@ function render() {
 
   const targetError = validateTargets();
   const hasData = hasSimulationData(targetError);
+  if (growthTab.classList.contains("is-active") && !growthDepositPanel.hidden) renderDepositPower(values, hasData);
   setCheckResultVisibility(hasData);
 
   const error = hasData ? validateIncreaseScenarios() : "";
@@ -1126,6 +1137,164 @@ function renderGrowthHistory() {
   renderMonthlyPerformance(rows);
 }
 
+function depositPowerRecords() {
+  return Object.values(state.monthlySimulations).sort((first, second) => first.month.localeCompare(second.month));
+}
+
+function formatMonthlyAmount(amount, missing = "—") {
+  return Number.isFinite(amount) ? `${formatYen(amount)}/月` : missing;
+}
+
+function formatArchivedRate(rate, missing = "—") {
+  if (!Number.isFinite(rate)) return missing;
+  return `${Number.isInteger(rate) ? rate.toFixed(1) : rate}%`;
+}
+
+function formatAdditionalDifference(current, previous) {
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) return "—";
+  return `${formatSignedYen(current - previous)}/月`;
+}
+
+function depositPowerChanges(previous, current) {
+  if (!previous) return ["初回記録"];
+  const changes = [];
+  if (previous.targetAmount !== current.targetAmount) {
+    const amount = (value) => Number.isFinite(value) ? formatYen(value) : "—";
+    changes.push(`目標金額 ${amount(previous.targetAmount)} → ${amount(current.targetAmount)}`);
+  }
+  if (previous.targetYearMonth !== current.targetYearMonth) {
+    changes.push(`目標達成年月 ${formatYearMonth(previous.targetYearMonth) || "—"} → ${formatYearMonth(current.targetYearMonth) || "—"}`);
+  }
+  if (previous.rates.length !== current.rates.length || previous.rates.some((rate, index) => rate !== current.rates[index])) {
+    const rates = (record) => record.rates.map((rate) => formatArchivedRate(rate)).join(" / ");
+    changes.push(`想定利回り ${rates(previous)} → ${rates(current)}`);
+  }
+  if (previous.baseRate !== current.baseRate) {
+    changes.push(`基準利回り ${formatArchivedRate(previous.baseRate)} → ${formatArchivedRate(current.baseRate)}`);
+  }
+  const amountChanged = previous.monthlyContribution !== current.monthlyContribution;
+  if (amountChanged) {
+    changes.push(`毎月積立額 ${formatMonthlyAmount(previous.monthlyContribution)} → ${formatMonthlyAmount(current.monthlyContribution)}`);
+  }
+  const plan = compareContributionPlans(previous.futureContributionPlan, current.futureContributionPlan, current.month);
+  for (const change of plan.changes) {
+    if (amountChanged && change.month === current.month &&
+        change.before === previous.monthlyContribution && change.after === current.monthlyContribution) continue;
+    changes.push(`積立予定（${formatYearMonth(change.month)}） ${formatMonthlyAmount(change.before)} → ${formatMonthlyAmount(change.after)}`);
+  }
+  if (plan.hasSameTotalChanges) changes.push("銘柄別の積立予定の内訳を変更（合計は同じ）");
+
+  const added = current.fundIds.filter((id) => !previous.fundIds.includes(id));
+  const removed = previous.fundIds.filter((id) => !current.fundIds.includes(id));
+  for (const [label, ids] of [["追加", added], ["除外", removed]]) {
+    if (!ids.length) continue;
+    const names = ids.map((id) => state.funds.find((fund) => fund.id === id)?.name).filter(Boolean);
+    changes.push(`管理対象銘柄の${label} ${ids.length}件${names.length ? `（${names.join("、")}）` : ""}`);
+  }
+  return changes.length ? changes : ["変更なし"];
+}
+
+function renderDepositPowerChart(records = depositPowerRecords()) {
+  depositPowerChart?.destroy();
+  depositPowerChart = undefined;
+  if (!records.length) return;
+
+  const rate = depositPowerRate.value === "base" ? null : Number(depositPowerRate.value);
+  const points = simulationChartPoints(records, Number(depositPowerRange.value), rate);
+  const plot = getElement("depositPowerChartPlot");
+  const status = getElement("depositPowerChartStatus");
+  const statusText = points.every((point) => point.amount === null)
+    ? "この期間には、選択した利回りの追加必要積立額の記録がありません。"
+    : typeof Chart === "undefined" ? "グラフを表示できません。金額は月別履歴で確認できます。" : "";
+  plot.hidden = Boolean(statusText);
+  status.hidden = !statusText;
+  status.textContent = statusText;
+  if (statusText) return;
+
+  const options = chartOptions("追加必要積立額の推移");
+  options.animation = false;
+  options.plugins.title.display = false;
+  options.plugins.legend.display = false;
+  options.plugins.tooltip.callbacks.label = (context) => formatMonthlyAmount(context.parsed.y);
+  options.scales.x.ticks = { maxTicksLimit: 6, maxRotation: 0 };
+  options.scales.y.beginAtZero = true;
+  options.scales.y.ticks = { callback: (value) => formatMonthlyAmount(value), maxTicksLimit: 5 };
+  try {
+    depositPowerChart = new Chart(getElement("depositPowerChart"), {
+      type: "line",
+      data: {
+        labels: points.map((point) => formatYearMonth(point.month)),
+        datasets: [{
+          label: "追加必要積立額",
+          data: points.map((point) => point.amount),
+          borderColor: "#157a6e",
+          backgroundColor: "#157a6e",
+          borderWidth: 2,
+          pointRadius: 3,
+          spanGaps: false
+        }]
+      },
+      options
+    });
+  } catch {
+    plot.hidden = true;
+    status.hidden = false;
+    status.textContent = "グラフを表示できません。金額は月別履歴で確認できます。";
+  }
+}
+
+function renderDepositPower(values = calculationValues(), hasData = hasSimulationData()) {
+  const currentAdditional = hasData ? requiredAdditionalContribution(values, values.rate2, futureValue(values, values.rate2)) : null;
+  getElement("depositPowerCurrentConditions").textContent = hasData
+    ? `最新の目標と積立予定で試算（基準利回り ${formatArchivedRate(values.rate2)}）`
+    : "目標設定と保有銘柄が揃うと、現在の試算を表示できます。";
+  getElement("depositPowerCurrent").innerHTML = summaryMarkup([
+    ["現在の毎月積立額", formatMonthlyAmount(values.monthlyContribution)],
+    ["現在必要な追加積立額", formatMonthlyAmount(currentAdditional, hasData ? "算出不可" : "—")],
+    ["現在の必要利回り", formatArchivedRate(hasData ? requiredAnnualRate(values) : null, hasData ? "算出不可" : "—")]
+  ]);
+
+  const records = depositPowerRecords();
+  const latest = records.at(-1);
+  getElement("depositPowerEmpty").hidden = Boolean(latest);
+  getElement("depositPowerSaved").hidden = !latest;
+  getElement("depositPowerHistory").hidden = !latest;
+  if (!latest) {
+    renderDepositPowerChart(records);
+    return;
+  }
+
+  const latestAdditional = simulationAdditionalAmount(latest);
+  getElement("depositPowerSavedPeriod").textContent =
+    `最新記録 ${formatYearMonth(latest.month)}（当時の基準利回り ${formatArchivedRate(latest.baseRate)}）／ 記録開始 ${formatYearMonth(records[0].month)}`;
+  getElement("depositPowerSavedSummary").innerHTML = summaryMarkup([
+    ["最新の月次記録の追加必要額", formatMonthlyAmount(latestAdditional, "未記録")],
+    ["前回記録との差額", formatAdditionalDifference(latestAdditional, simulationAdditionalAmount(records.at(-2)))],
+    ["記録開始時との差額", formatAdditionalDifference(latestAdditional, simulationAdditionalAmount(records[0]))]
+  ]);
+  renderPerformanceRows("depositPower", records.map((record, index) => {
+    const previous = records[index - 1];
+    const additional = simulationAdditionalAmount(record);
+    return [
+      formatYearMonth(record.month),
+      formatMonthlyAmount(record.monthlyContribution),
+      formatArchivedRate(record.baseRate),
+      formatMonthlyAmount(additional, "未記録"),
+      formatAdditionalDifference(additional, simulationAdditionalAmount(previous)),
+      formatArchivedRate(record.requiredAnnualRate, "算出不可"),
+      depositPowerChanges(previous, record).map(escapeHtml).join("<br>")
+    ];
+  }).reverse());
+
+  const selection = depositPowerRate.value;
+  const rates = simulationComparableRates(records);
+  depositPowerRate.replaceChildren(new Option("当時の基準利回り", "base"),
+    ...rates.map((rate) => new Option(`年利 ${formatArchivedRate(rate)}`, String(rate))));
+  depositPowerRate.value = rates.some((rate) => String(rate) === selection) ? selection : "base";
+  depositPowerRate.disabled = !rates.length;
+  renderDepositPowerChart(records);
+}
+
 function activateGrowthTab(tab) {
   const activePanel = getElement(tab.getAttribute("aria-controls"));
   for (const button of growthTabs) {
@@ -1135,6 +1304,7 @@ function activateGrowthTab(tab) {
   for (const panel of growthTabPanels) panel.hidden = panel !== activePanel;
 
   if (activePanel === growthPerformancePanel) renderGrowthHistory();
+  if (activePanel === growthDepositPanel) renderDepositPower();
   if (activePanel.id === "growthForecastPanel") {
     requestAnimationFrame(() => {
       if (!growthTab.classList.contains("is-active") || activePanel.hidden || forecastContent.hidden) return;
@@ -1187,6 +1357,9 @@ performanceChartRange.value = "12";
 performanceChartRate1.checked = false;
 performanceChartRate3.checked = false;
 performanceChartControls.addEventListener("change", () => renderPerformanceChart());
+depositPowerRange.value = "12";
+depositPowerRange.addEventListener("change", () => renderDepositPowerChart());
+depositPowerRate.addEventListener("change", () => renderDepositPowerChart());
 
 async function saveTargetInputs() {
   const settings = readTargetInputs();

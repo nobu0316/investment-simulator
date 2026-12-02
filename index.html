@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step5">
+  <link rel="stylesheet" href="style.css?v=20261202-step6-3">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -349,10 +349,66 @@
         </section>
       </div>
       <div class="growth-tab-panel" id="growthDepositPanel" role="tabpanel" aria-labelledby="growthDepositTab" tabindex="0" hidden>
-        <section class="input-panel growth-deposit-panel">
-          <h2>必要入金力</h2>
-          <p class="section-copy">必要入金力の表示は準備中です。</p>
+        <section class="result-panel total-panel" aria-labelledby="depositPowerCurrentTitle">
+          <h2 id="depositPowerCurrentTitle">現在の試算</h2>
+          <p class="section-copy deposit-power-note" id="depositPowerCurrentConditions"></p>
+          <div class="summary-grid deposit-power-summary" id="depositPowerCurrent"></div>
         </section>
+        <section class="result-panel total-panel" aria-labelledby="depositPowerSavedTitle">
+          <h2 id="depositPowerSavedTitle">保存済みの月次記録</h2>
+          <p class="section-copy deposit-power-note" id="depositPowerEmpty" role="status">毎月の評価額を更新すると、ここに月次の試算が蓄積されます。</p>
+          <div id="depositPowerSaved" hidden>
+            <p class="section-copy deposit-power-note" id="depositPowerSavedPeriod"></p>
+            <div class="summary-grid deposit-power-summary" id="depositPowerSavedSummary"></div>
+          </div>
+        </section>
+        <div id="depositPowerHistory" hidden>
+          <section class="chart-section" aria-labelledby="depositPowerChartTitle">
+            <div class="section-heading">
+              <h2 id="depositPowerChartTitle">追加必要積立額の推移</h2>
+            </div>
+            <div class="performance-chart-controls">
+              <label class="field">
+                <span>表示する利回り</span>
+                <select class="plain-input" id="depositPowerRate">
+                  <option value="base" selected>当時の基準利回り</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>表示期間</span>
+                <select class="plain-input" id="depositPowerRange">
+                  <option value="6">直近6か月</option>
+                  <option value="12" selected>直近12か月</option>
+                  <option value="all">全期間</option>
+                </select>
+              </label>
+            </div>
+            <div class="performance-chart-plot" id="depositPowerChartPlot" hidden>
+              <canvas id="depositPowerChart" role="img" aria-label="追加必要積立額の月別推移（円/月）"></canvas>
+            </div>
+            <p class="section-copy" id="depositPowerChartStatus" role="status" hidden></p>
+          </section>
+          <section class="table-section" aria-labelledby="depositPowerTableTitle">
+            <h2 id="depositPowerTableTitle">月別履歴</h2>
+            <p class="section-copy deposit-power-note" id="depositPowerTableNote">追加必要額の差には、運用実績に加えて目標や積立予定などの設定変更も影響します。</p>
+            <div class="table-wrap performance-table-wrap">
+              <table class="performance-table deposit-power-table" role="table" aria-labelledby="depositPowerTableTitle" aria-describedby="depositPowerTableNote">
+                <thead role="rowgroup">
+                  <tr role="row" id="depositPowerColumns">
+                    <th scope="col" role="columnheader">年月</th>
+                    <th scope="col" role="columnheader">当時の毎月積立額</th>
+                    <th scope="col" role="columnheader">当時の基準利回り</th>
+                    <th scope="col" role="columnheader">追加必要積立額</th>
+                    <th scope="col" role="columnheader">前回記録との差額</th>
+                    <th scope="col" role="columnheader">必要利回り</th>
+                    <th scope="col" role="columnheader">設定変更内容</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup" id="depositPowerRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
       </div>
       <div class="growth-tab-panel" id="growthForecastPanel" role="tabpanel" aria-labelledby="growthForecastTab" tabindex="0" hidden>
         <section class="chart-section">
@@ -498,8 +554,8 @@
     </footer>
   </main>
 
-  <script src="ledger.js?v=20261202-step3"></script>
-  <script src="script.js?v=20261202-step6-2"></script>
+  <script src="ledger.js?v=20261202-step6-3"></script>
+  <script src="script.js?v=20261202-step6-3"></script>
   <script src="holdings.js?v=20261202-step6-2"></script>
 </body>
 </html>

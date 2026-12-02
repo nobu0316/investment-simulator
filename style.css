@@ -141,6 +141,39 @@ h2 {
   margin-bottom: 12px;
 }
 
+.deposit-power-mode {
+  max-width: 16rem;
+}
+
+#depositPowerConditions h3 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+
+.deposit-power-plan {
+  margin-top: 12px;
+}
+
+.deposit-power-plan summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--accent-dark);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.deposit-power-plan ul {
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.7;
+}
+
+.deposit-power-asset-note {
+  padding: 10px 12px;
+  border-left: 3px solid var(--warn);
+  background: var(--surface-soft);
+}
+
 .deposit-power-table td:last-child {
   text-align: left;
 }

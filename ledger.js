@@ -232,6 +232,20 @@ const InvestmentLedger = (() => {
     });
   }
 
+  function currentContributionPlan(funds, currentMonth, firstMonth) {
+    return funds.map((fund) => ({
+      id: fund.id,
+      startMonth: firstMonth,
+      schedule: [
+        {
+          month: firstMonth,
+          amount: fund.startMonth ? regularAmount(fund, currentMonth) : fund.baseline.legacyMonthlyAmount
+        },
+        ...fund.schedule.filter((change) => change.month > currentMonth).map(({ month, amount }) => ({ month, amount }))
+      ]
+    }));
+  }
+
   function projectBalances(initialValue, deposits, multiplier, monthlyExtra = 0) {
     const series = [initialValue];
     let balance = initialValue;
@@ -332,7 +346,7 @@ const InvestmentLedger = (() => {
     return { changes, hasSameTotalChanges };
   }
 
-  return { canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits,
+  return { canValue, compareMonthlyPerformance, confirmBaseline, createFund, currentContributionPlan, firstActualMonth, forecastDeposits,
     fundBalance, importLegacyFunds, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
     recordValuation, regularAmount, scheduledChange, simulationAdditionalAmount, simulationChartPoints,
     simulationComparableRates, compareContributionPlans };

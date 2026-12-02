@@ -3,7 +3,7 @@ const PREVIOUS_STORAGE_KEY = "depositPowerCheckInputs.v2";
 const STORAGE_KEY = "depositPowerCheckInputs.v3";
 const MONTHLY_SIMULATION_VERSION = 1;
 const {
-  canValue, compareContributionPlans, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth,
+  canValue, compareContributionPlans, compareMonthlyPerformance, confirmBaseline, createFund, currentContributionPlan, firstActualMonth,
   forecastDeposits, fundBalance, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
   recordValuation, regularAmount, scheduledChange, simulationAdditionalAmount, simulationChartPoints,
   simulationComparableRates
@@ -74,6 +74,7 @@ const performanceChartRate1 = document.getElementById("performanceChartRate1");
 const performanceChartRate3 = document.getElementById("performanceChartRate3");
 const depositPowerRate = document.getElementById("depositPowerRate");
 const depositPowerRange = document.getElementById("depositPowerRange");
+const depositPowerMode = document.getElementById("depositPowerMode");
 
 let lineChart;
 let achievementChart;
@@ -81,6 +82,7 @@ let increaseScenarioChart;
 let performanceChart;
 let performanceChartData;
 let depositPowerChart;
+let depositPowerViewRecords = [];
 let savedStateRaw = null;
 let storageLoadError = null;
 
@@ -1155,6 +1157,18 @@ function formatAdditionalDifference(current, previous) {
   return `${formatSignedYen(current - previous)}/月`;
 }
 
+function depositPowerFundChanges(previous, current) {
+  const changes = [];
+  const added = current.fundIds.filter((id) => !previous.fundIds.includes(id));
+  const removed = previous.fundIds.filter((id) => !current.fundIds.includes(id));
+  for (const [label, ids] of [["追加", added], ["除外", removed]]) {
+    if (!ids.length) continue;
+    const names = ids.map((id) => state.funds.find((fund) => fund.id === id)?.name).filter(Boolean);
+    changes.push(`管理対象銘柄の${label} ${ids.length}件${names.length ? `（${names.join("、")}）` : ""}`);
+  }
+  return changes;
+}
+
 function depositPowerChanges(previous, current) {
   if (!previous) return ["初回記録"];
   const changes = [];
@@ -1184,17 +1198,59 @@ function depositPowerChanges(previous, current) {
   }
   if (plan.hasSameTotalChanges) changes.push("銘柄別の積立予定の内訳を変更（合計は同じ）");
 
-  const added = current.fundIds.filter((id) => !previous.fundIds.includes(id));
-  const removed = previous.fundIds.filter((id) => !current.fundIds.includes(id));
-  for (const [label, ids] of [["追加", added], ["除外", removed]]) {
-    if (!ids.length) continue;
-    const names = ids.map((id) => state.funds.find((fund) => fund.id === id)?.name).filter(Boolean);
-    changes.push(`管理対象銘柄の${label} ${ids.length}件${names.length ? `（${names.join("、")}）` : ""}`);
-  }
+  changes.push(...depositPowerFundChanges(previous, current));
   return changes.length ? changes : ["変更なし"];
 }
 
-function renderDepositPowerChart(records = depositPowerRecords()) {
+function recalculateDepositPower(records, conditions) {
+  const targetError = targetSettingsError(state);
+  return records.map((record) => {
+    const months = monthsBetweenYearMonths(record.month, conditions.targetYearMonth);
+    let excludedReason = "";
+    if (targetError) excludedReason = targetError;
+    else if (!(months > 0)) excludedReason = "対象月が目標達成年月以降です。";
+    else if (!Number.isFinite(record.currentValue) || record.currentValue < 0) excludedReason = "保存済みの評価額を確認できません。";
+
+    const calculation = { ...record, ...conditions, month: record.month, calculationVersion: MONTHLY_SIMULATION_VERSION };
+    return excludedReason ? { ...calculation, results: [], requiredAnnualRate: null, excludedReason }
+      : calculateMonthlySimulation(calculation);
+  });
+}
+
+function renderDepositPowerConditions(conditions, isCurrent) {
+  getElement("depositPowerModeNote").textContent = isCurrent
+    ? "各月の保存済み評価額を起点に、翌月から現在の積立額を適用したと仮定します。将来の変更予定は、登録された適用年月に反映します。"
+    : "各月に保存した目標・利回り・積立予定で比較します。月別履歴で設定の変更内容を確認できます。";
+  getElement("depositPowerConditions").hidden = !conditions;
+  if (!conditions) return;
+
+  getElement("depositPowerConditionsTitle").textContent = isCurrent
+    ? "比較に使う現在の条件"
+    : `${formatYearMonth(conditions.month)}の保存条件（最新記録）`;
+  const fields = [
+    ["目標金額", Number.isFinite(conditions.targetAmount) ? formatYen(conditions.targetAmount) : "—"],
+    ["目標達成年月", formatYearMonth(conditions.targetYearMonth) || "—"],
+    ["比較の基準利回り", formatArchivedRate(conditions.baseRate)],
+    ["想定利回り", conditions.rates.map((rate) => formatArchivedRate(rate)).join(" / ")],
+    ["毎月積立額", formatMonthlyAmount(conditions.monthlyContribution)]
+  ];
+  getElement("depositPowerConditionValues").innerHTML = fields.map(([label, value]) =>
+    `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
+  const months = monthsBetweenYearMonths(conditions.month, conditions.targetYearMonth);
+  let amount = conditions.monthlyContribution;
+  const contributions = months > 0 ? forecastDeposits(conditions.futureContributionPlan, conditions.month, months) : [];
+  const changes = contributions.flatMap((next, index) => {
+    if (next === amount) return [];
+    amount = next;
+    const month = addMonthsToYearMonth(conditions.month, index + 1);
+    return [`<li>${formatYearMonth(month)}から ${formatMonthlyAmount(next)}</li>`];
+  });
+  getElement("depositPowerPlanChanges").hidden = !changes.length;
+  getElement("depositPowerNoPlanChanges").hidden = months <= 0 || Boolean(changes.length);
+  getElement("depositPowerPlanMonths").innerHTML = changes.join("");
+}
+
+function renderDepositPowerChart(records = depositPowerViewRecords) {
   depositPowerChart?.destroy();
   depositPowerChart = undefined;
   if (!records.length) return;
@@ -1204,7 +1260,7 @@ function renderDepositPowerChart(records = depositPowerRecords()) {
   const plot = getElement("depositPowerChartPlot");
   const status = getElement("depositPowerChartStatus");
   const statusText = points.every((point) => point.amount === null)
-    ? "この期間には、選択した利回りの追加必要積立額の記録がありません。"
+    ? "この期間には、選択した利回りで比較できる月がありません。"
     : typeof Chart === "undefined" ? "グラフを表示できません。金額は月別履歴で確認できます。" : "";
   plot.hidden = Boolean(statusText);
   status.hidden = !statusText;
@@ -1254,8 +1310,30 @@ function renderDepositPower(values = calculationValues(), hasData = hasSimulatio
     ["現在の必要利回り", formatArchivedRate(hasData ? requiredAnnualRate(values) : null, hasData ? "算出不可" : "—")]
   ]);
 
-  const records = depositPowerRecords();
+  const archived = depositPowerRecords();
+  const isCurrent = depositPowerMode.value === "current";
+  const currentMonth = currentYearMonth();
+  const conditions = isCurrent ? {
+    month: currentMonth,
+    targetHistoryId: null,
+    targetAmount: values.targetAmount,
+    targetYearMonth: values.targetYearMonth,
+    monthlyContribution: values.monthlyContribution,
+    rates: [values.rate1, values.rate2, values.rate3],
+    baseRate: values.rate2,
+    futureContributionPlan: currentContributionPlan(state.funds, currentMonth, archived[0]?.month ?? currentMonth)
+  } : archived.at(-1);
+  renderDepositPowerConditions(conditions, isCurrent);
+  const referenceFunds = isCurrent
+    ? state.funds.filter((fund) => !fund.startMonth || canValue(fund, currentMonth)).map((fund) => fund.id)
+    : archived[0]?.fundIds ?? [];
+  getElement("depositPowerAssetWarning").hidden = !archived.some((record) =>
+    record.fundIds.length !== referenceFunds.length || record.fundIds.some((id) => !referenceFunds.includes(id)));
+
+  depositPowerViewRecords = isCurrent ? recalculateDepositPower(archived, conditions) : archived;
+  const records = depositPowerViewRecords;
   const latest = records.at(-1);
+  getElement("depositPowerSavedTitle").textContent = isCurrent ? "現在の条件で再計算した月次記録" : "保存済みの月次記録";
   getElement("depositPowerEmpty").hidden = Boolean(latest);
   getElement("depositPowerSaved").hidden = !latest;
   getElement("depositPowerHistory").hidden = !latest;
@@ -1265,30 +1343,40 @@ function renderDepositPower(values = calculationValues(), hasData = hasSimulatio
   }
 
   const latestAdditional = simulationAdditionalAmount(latest);
+  const baseRateLabel = isCurrent ? "現在の基準利回り" : "当時の基準利回り";
   getElement("depositPowerSavedPeriod").textContent =
-    `最新記録 ${formatYearMonth(latest.month)}（当時の基準利回り ${formatArchivedRate(latest.baseRate)}）／ 記録開始 ${formatYearMonth(records[0].month)}`;
+    `最新記録 ${formatYearMonth(latest.month)}（${baseRateLabel} ${formatArchivedRate(latest.baseRate)}）／ 記録開始 ${formatYearMonth(records[0].month)}`;
   getElement("depositPowerSavedSummary").innerHTML = summaryMarkup([
-    ["最新の月次記録の追加必要額", formatMonthlyAmount(latestAdditional, "未記録")],
+    ["最新の月次記録の追加必要額", formatMonthlyAmount(latestAdditional, latest.excludedReason ? "比較対象外" : "未記録")],
     ["前回記録との差額", formatAdditionalDifference(latestAdditional, simulationAdditionalAmount(records.at(-2)))],
     ["記録開始時との差額", formatAdditionalDifference(latestAdditional, simulationAdditionalAmount(records[0]))]
   ]);
+  getElement("depositPowerAmountColumn").textContent = isCurrent ? "現在の毎月積立額" : "当時の毎月積立額";
+  getElement("depositPowerBaseRateColumn").textContent = baseRateLabel;
+  getElement("depositPowerChangesColumn").textContent = isCurrent ? "残り期間・比較上の注意" : "設定変更内容";
+  getElement("depositPowerTableNote").textContent = isCurrent
+    ? "各月の残り期間は、その月から現在の目標達成年月までの月数です。"
+    : "追加必要額の差には、運用実績に加えて目標や積立予定などの設定変更も影響します。";
   renderPerformanceRows("depositPower", records.map((record, index) => {
     const previous = records[index - 1];
     const additional = simulationAdditionalAmount(record);
+    const details = isCurrent
+      ? [record.excludedReason || `残り ${record.remainingMonths}か月`, ...(previous ? depositPowerFundChanges(previous, record) : [])]
+      : depositPowerChanges(previous, record);
     return [
       formatYearMonth(record.month),
       formatMonthlyAmount(record.monthlyContribution),
       formatArchivedRate(record.baseRate),
-      formatMonthlyAmount(additional, "未記録"),
+      formatMonthlyAmount(additional, record.excludedReason ? "比較対象外" : "未記録"),
       formatAdditionalDifference(additional, simulationAdditionalAmount(previous)),
-      formatArchivedRate(record.requiredAnnualRate, "算出不可"),
-      depositPowerChanges(previous, record).map(escapeHtml).join("<br>")
+      formatArchivedRate(record.requiredAnnualRate, record.excludedReason ? "比較対象外" : "算出不可"),
+      details.map(escapeHtml).join("<br>")
     ];
   }).reverse());
 
   const selection = depositPowerRate.value;
   const rates = simulationComparableRates(records);
-  depositPowerRate.replaceChildren(new Option("当時の基準利回り", "base"),
+  depositPowerRate.replaceChildren(new Option(baseRateLabel, "base"),
     ...rates.map((rate) => new Option(`年利 ${formatArchivedRate(rate)}`, String(rate))));
   depositPowerRate.value = rates.some((rate) => String(rate) === selection) ? selection : "base";
   depositPowerRate.disabled = !rates.length;
@@ -1358,6 +1446,8 @@ performanceChartRate1.checked = false;
 performanceChartRate3.checked = false;
 performanceChartControls.addEventListener("change", () => renderPerformanceChart());
 depositPowerRange.value = "12";
+depositPowerMode.value = "archived";
+depositPowerMode.addEventListener("change", () => renderDepositPower());
 depositPowerRange.addEventListener("change", () => renderDepositPowerChart());
 depositPowerRate.addEventListener("change", () => renderDepositPowerChart());
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step6-3">
+  <link rel="stylesheet" href="style.css?v=20261202-step6-4">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -349,6 +349,29 @@
         </section>
       </div>
       <div class="growth-tab-panel" id="growthDepositPanel" role="tabpanel" aria-labelledby="growthDepositTab" tabindex="0" hidden>
+        <section class="input-panel total-panel" aria-labelledby="depositPowerComparisonTitle">
+          <div class="section-heading">
+            <h2 id="depositPowerComparisonTitle">必要入金力の比較</h2>
+          </div>
+          <label class="field deposit-power-mode">
+            <span>比較方式</span>
+            <select class="plain-input" id="depositPowerMode">
+              <option value="archived" selected>当時の設定で比較</option>
+              <option value="current">現在の条件で比較</option>
+            </select>
+          </label>
+          <p class="section-copy" id="depositPowerModeNote"></p>
+          <div id="depositPowerConditions" hidden>
+            <h3 id="depositPowerConditionsTitle"></h3>
+            <dl class="holding-figures" id="depositPowerConditionValues"></dl>
+            <p class="section-copy" id="depositPowerNoPlanChanges">目標月までの積立額変更予定はありません。</p>
+            <details class="deposit-power-plan" id="depositPowerPlanChanges" hidden>
+              <summary>目標月までの積立額変更予定</summary>
+              <ul id="depositPowerPlanMonths"></ul>
+            </details>
+          </div>
+          <p class="section-copy deposit-power-asset-note" id="depositPowerAssetWarning" hidden>管理対象銘柄の範囲が異なるため、月ごとの結果を単純に比較できない場合があります。</p>
+        </section>
         <section class="result-panel total-panel" aria-labelledby="depositPowerCurrentTitle">
           <h2 id="depositPowerCurrentTitle">現在の試算</h2>
           <p class="section-copy deposit-power-note" id="depositPowerCurrentConditions"></p>
@@ -396,12 +419,12 @@
                 <thead role="rowgroup">
                   <tr role="row" id="depositPowerColumns">
                     <th scope="col" role="columnheader">年月</th>
-                    <th scope="col" role="columnheader">当時の毎月積立額</th>
-                    <th scope="col" role="columnheader">当時の基準利回り</th>
+                    <th scope="col" role="columnheader" id="depositPowerAmountColumn">当時の毎月積立額</th>
+                    <th scope="col" role="columnheader" id="depositPowerBaseRateColumn">当時の基準利回り</th>
                     <th scope="col" role="columnheader">追加必要積立額</th>
                     <th scope="col" role="columnheader">前回記録との差額</th>
                     <th scope="col" role="columnheader">必要利回り</th>
-                    <th scope="col" role="columnheader">設定変更内容</th>
+                    <th scope="col" role="columnheader" id="depositPowerChangesColumn">設定変更内容</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup" id="depositPowerRows"></tbody>
@@ -554,8 +577,8 @@
     </footer>
   </main>
 
-  <script src="ledger.js?v=20261202-step6-3"></script>
-  <script src="script.js?v=20261202-step6-3"></script>
+  <script src="ledger.js?v=20261202-step6-4"></script>
+  <script src="script.js?v=20261202-step6-4"></script>
   <script src="holdings.js?v=20261202-step6-2"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 const LEGACY_STORAGE_KEY = "depositPowerCheckInputs";
-const STORAGE_KEY = "depositPowerCheckInputs.v2";
+const PREVIOUS_STORAGE_KEY = "depositPowerCheckInputs.v2";
+const STORAGE_KEY = "depositPowerCheckInputs.v3";
 const {
   canValue, compareMonthlyPerformance, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance,
   monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange
@@ -29,7 +30,7 @@ function cloneData(value) {
 
 const targetFields = ["targetAmount", "targetYearMonth", "rate1", "rate2", "rate3"];
 const increaseScenarioFields = ["increaseScenario1", "increaseScenario2", "increaseScenario3"];
-const state = cloneData(defaults);
+const state = { ...cloneData(defaults), targetHistory: [] };
 
 const targetForm = document.getElementById("targetForm");
 const errorMessage = document.getElementById("errorMessage");
@@ -74,6 +75,7 @@ let increaseScenarioChart;
 let performanceChart;
 let performanceChartData;
 let savedStateRaw = null;
+let storageLoadError = null;
 
 const numberFormatter = new Intl.NumberFormat("ja-JP", {
   maximumFractionDigits: 0
@@ -83,8 +85,7 @@ function getElement(id) {
   return document.getElementById(id);
 }
 
-function currentYearMonth() {
-  const now = new Date();
+function currentYearMonth(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
@@ -163,9 +164,9 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function createId() {
+function createId(prefix = "fund") {
   if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
-  return `fund-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function normalizeNumber(value) {
@@ -177,6 +178,30 @@ function writeTargetInputs() {
   targetFields.forEach((id) => {
     getElement(id).value = state[id];
   });
+}
+
+function readTargetInputs() {
+  return Object.fromEntries(targetFields.map((id) => {
+    const input = getElement(id);
+    return [id, id === "targetYearMonth" ? input.value : input.valueAsNumber];
+  }));
+}
+
+function targetSettingsChanged(previous, next) {
+  return targetFields.some((id) => previous[id] !== next[id]);
+}
+
+function targetHistoryRecord(settings) {
+  const now = new Date();
+  return {
+    id: createId("target"),
+    savedAt: now.toISOString(),
+    effectiveMonth: currentYearMonth(now),
+    targetAmount: settings.targetAmount,
+    targetYearMonth: settings.targetYearMonth,
+    rates: [settings.rate1, settings.rate2, settings.rate3],
+    baseRate: settings.rate2
+  };
 }
 
 function writeIncreaseScenarioInputs() {
@@ -221,15 +246,21 @@ function migrateSavedData(saved) {
 
 async function updateState(applyChange) {
   function save() {
+    if (storageLoadError) throw storageLoadError;
     const next = cloneData(state);
     applyChange(next);
     try {
       if (localStorage.getItem(STORAGE_KEY) !== savedStateRaw) {
         throw new Error("別のタブで変更が保存されました。ページを再読み込みしてから操作してください。");
       }
+      if (targetSettingsChanged(state, next) && !targetSettingsError(next)) {
+        next.targetHistory.push(targetHistoryRecord(next));
+      }
       const raw = JSON.stringify(next);
-      localStorage.setItem(STORAGE_KEY, raw);
-      savedStateRaw = raw;
+      if (raw !== savedStateRaw) {
+        localStorage.setItem(STORAGE_KEY, raw);
+        savedStateRaw = raw;
+      }
     } catch (error) {
       if (error instanceof DOMException) {
         throw new Error("ブラウザに保存できませんでした。ブラウザの保存設定や空き容量を確認してください。");
@@ -246,22 +277,57 @@ async function updateState(applyChange) {
   }
 }
 
-function loadState() {
-  let saved = null;
+async function loadState() {
+  let saved;
+  let sourceKey;
+  let raw;
   try {
     savedStateRaw = localStorage.getItem(STORAGE_KEY);
-    saved = JSON.parse(savedStateRaw ?? localStorage.getItem(LEGACY_STORAGE_KEY));
+    const previousRaw = savedStateRaw === null ? localStorage.getItem(PREVIOUS_STORAGE_KEY) : null;
+    sourceKey = previousRaw === null ? LEGACY_STORAGE_KEY : PREVIOUS_STORAGE_KEY;
+    raw = savedStateRaw ?? previousRaw ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    saved = JSON.parse(raw);
+    if (raw !== null && (!saved || typeof saved !== "object" || Array.isArray(saved))) {
+      throw new Error("Invalid stored state");
+    }
+    if (savedStateRaw !== null && saved.targetHistory !== undefined && !Array.isArray(saved.targetHistory)) {
+      throw new Error("Invalid target history");
+    }
   } catch {
-    saved = null;
+    storageLoadError = new Error("保存済みデータを読み込めませんでした。保存データを確認してから再読み込みしてください。");
+    writeTargetInputs();
+    writeIncreaseScenarioInputs();
+    throw storageLoadError;
   }
 
-  const loaded = savedStateRaw && saved ? saved : migrateSavedData(saved);
+  const isLegacy = savedStateRaw === null && sourceKey === LEGACY_STORAGE_KEY;
+  const loaded = isLegacy ? migrateSavedData(saved) : saved;
   Object.assign(state, loaded);
   writeTargetInputs();
   writeIncreaseScenarioInputs();
+
+  if (savedStateRaw !== null || !saved) return;
+
+  // Leave the source key intact as the pre-migration backup.
+  await updateState((next) => {
+    if (localStorage.getItem(sourceKey) !== raw) {
+      throw new Error("移行元のデータが更新されました。ページを再読み込みしてください。");
+    }
+    const initialSettings = Object.fromEntries(targetFields.map((id) => {
+      const value = saved[id];
+      if (id === "targetYearMonth") {
+        const hasSavedDate = parseYearMonth(value) || (isLegacy && normalizeNumber(saved.targetYears) > 0);
+        return [id, hasSavedDate ? loaded[id] : ""];
+      }
+      return [id, typeof value === "string" && value.trim() ? Number(value) : value];
+    }));
+    if (!next.targetHistory.length && !targetSettingsError(initialSettings)) {
+      next.targetHistory.push(targetHistoryRecord(initialSettings));
+    }
+  });
 }
 
-function validateTargets() {
+function targetSettingsError(settings) {
   const labels = {
     targetAmount: "目標金額",
     targetYearMonth: "目標達成年月",
@@ -271,32 +337,33 @@ function validateTargets() {
   };
 
   for (const id of targetFields) {
-    const rawValue = getElement(id).value.trim();
     if (id === "targetYearMonth") {
-      if (rawValue === "" || !parseYearMonth(state.targetYearMonth)) {
+      if (!parseYearMonth(settings.targetYearMonth)) {
         return "目標達成年月を正しく入力してください。";
       }
       continue;
     }
 
-    if (rawValue === "" || !Number.isFinite(state[id])) {
+    if (!Number.isFinite(settings[id])) {
       return `${labels[id]}を正しく入力してください。`;
     }
-    if (state[id] < 0) {
+    if (settings[id] < 0) {
       return `${labels[id]}は0以上で入力してください。`;
     }
   }
 
-  const targetMonths = monthsBetweenYearMonths(currentYearMonth(), state.targetYearMonth);
-  if (targetMonths === null || targetMonths <= 0) {
-    return "目標達成年月は現在より後の年月を入力してください。";
-  }
-
-  if (state.targetAmount <= 0) {
+  if (settings.targetAmount <= 0) {
     return "目標金額は1円以上で入力してください。";
   }
 
   return "";
+}
+
+function validateTargets() {
+  const error = targetSettingsError(readTargetInputs());
+  if (error) return error;
+  const targetMonths = monthsBetweenYearMonths(currentYearMonth(), state.targetYearMonth);
+  return targetMonths === null || targetMonths <= 0 ? "目標達成年月は現在より後の年月を入力してください。" : "";
 }
 
 function validateIncreaseScenarios() {
@@ -1006,12 +1073,25 @@ performanceChartRate1.checked = false;
 performanceChartRate3.checked = false;
 performanceChartControls.addEventListener("change", () => renderPerformanceChart());
 
-async function saveSimulationInputs() {
+async function saveTargetInputs() {
+  const settings = readTargetInputs();
+  const error = targetSettingsError(settings);
+  if (error) {
+    render();
+    errorMessage.textContent = error;
+    return;
+  }
+  try {
+    await updateState((next) => Object.assign(next, settings));
+    render();
+  } catch (error) {
+    errorMessage.textContent = error.message;
+  }
+}
+
+async function saveIncreaseScenarioInputs() {
   try {
     await updateState((next) => {
-      for (const id of targetFields) {
-        next[id] = id === "targetYearMonth" ? getElement(id).value : normalizeNumber(getElement(id).value);
-      }
       next.increaseScenarios = increaseScenarioFields.map((id) => normalizeNumber(getElement(id).value));
     });
     render();
@@ -1020,9 +1100,11 @@ async function saveSimulationInputs() {
   }
 }
 
-[...targetFields, ...increaseScenarioFields].forEach((id) => {
-  getElement(id).addEventListener("input", saveSimulationInputs);
+targetFields.forEach((id) => getElement(id).addEventListener("change", saveTargetInputs));
+getElement("targetYearMonth").addEventListener("input", (event) => {
+  renderTargetPeriodSummary({ targetMonths: monthsBetweenYearMonths(currentYearMonth(), event.target.value) });
 });
+increaseScenarioFields.forEach((id) => getElement(id).addEventListener("input", saveIncreaseScenarioInputs));
 
 if (tabNav) {
   tabNav.addEventListener("click", (event) => {
@@ -1060,8 +1142,14 @@ resetButton.addEventListener("click", async () => {
   }
 });
 
-targetForm.addEventListener("submit", (event) => event.preventDefault());
+targetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveTargetInputs();
+});
 
-loadState();
+loadState().catch((error) => {
+  storageLoadError = error;
+  errorMessage.textContent = error.message;
+});
 render();
 activateTab("checkTab");

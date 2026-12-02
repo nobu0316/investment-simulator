@@ -523,6 +523,49 @@ textarea.plain-input {
   margin: 0 0 12px;
 }
 
+.performance-chart {
+  margin: 0 0 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.performance-chart h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.performance-chart-controls,
+.performance-chart-rates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 2px 12px;
+}
+
+.performance-chart-rates label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--accent-dark);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.performance-chart-rates input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.performance-chart-plot {
+  position: relative;
+  height: clamp(220px, 44vw, 300px);
+  margin-top: 8px;
+}
+
 .performance-table {
   min-width: 0;
 }
@@ -946,6 +989,10 @@ button:disabled {
 
   #fundsTab .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .performance-chart {
+    padding: 10px;
   }
 }
 

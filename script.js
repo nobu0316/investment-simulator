@@ -52,10 +52,16 @@ const lineChartFallback = document.getElementById("lineChartFallback");
 const achievementChartFallback = document.getElementById("achievementChartFallback");
 const increaseScenarioChartFallback = document.getElementById("increaseScenarioChartFallback");
 const monthlyPerformanceRange = document.getElementById("monthlyPerformanceRange");
+const performanceChartControls = document.getElementById("performanceChartControls");
+const performanceChartRange = document.getElementById("performanceChartRange");
+const performanceChartRate1 = document.getElementById("performanceChartRate1");
+const performanceChartRate3 = document.getElementById("performanceChartRate3");
 
 let lineChart;
 let achievementChart;
 let increaseScenarioChart;
+let performanceChart;
+let performanceChartData;
 let hadSavedData = false;
 let savedStateRaw = null;
 
@@ -805,12 +811,7 @@ function renderMonthlyPerformance(rows = monthlyPerformance(state.funds, current
   ]));
 }
 
-function renderPerformanceComparison(rows) {
-  const rates = ["rate1", "rate2", "rate3"].map((id) => {
-    const rate = state[id];
-    return getElement(id).value !== "" && Number.isFinite(rate) && rate >= 0 ? rate : null;
-  });
-  const comparison = compareMonthlyPerformance(rows, rates);
+function renderPerformanceComparison(rows, comparison, rates) {
   const first = comparison[0];
   const latest = comparison.findLast((row) => row.currentValue !== null);
   const period = getElement("performanceComparisonPeriod");
@@ -843,9 +844,94 @@ function renderPerformanceComparison(rows) {
   }));
 }
 
+function renderPerformanceChart() {
+  const { history, rates } = performanceChartData;
+  if (performanceChart) {
+    performanceChart.destroy();
+    performanceChart = undefined;
+  }
+
+  getElement("performanceChartSection").hidden = history.length === 0;
+  if (!history.length) return;
+
+  const plot = getElement("performanceChartPlot");
+  const fallback = getElement("performanceChartFallback");
+  const available = typeof Chart !== "undefined";
+  plot.hidden = !available;
+  performanceChartControls.hidden = !available;
+  fallback.hidden = available;
+  getElement("performanceChartSingle").hidden = history.filter((row) => row.currentValue !== null).length !== 1;
+  if (!available) return;
+
+  const span = performanceChartRange.value;
+  const visible = span === "all" ? history : history.slice(-Number(span));
+  const rateNames = ["想定利回り1", "基準利回り", "想定利回り3"];
+  const rateLabels = rates.map((rate, index) => `${rateNames[index]}（${rate === null ? "未設定" : formatPercent(rate)}）`);
+  getElement("performanceChartRate1Label").textContent = rateLabels[0];
+  getElement("performanceChartRate3Label").textContent = rateLabels[2];
+  performanceChartRate1.disabled = rates[0] === null;
+  performanceChartRate3.disabled = rates[2] === null;
+
+  const rateColors = ["#7952a8", "#157a6e", "#b45309"];
+  const selectedRates = [performanceChartRate1.checked, true, performanceChartRate3.checked];
+  const data = {
+    labels: visible.map((row) => formatYearMonth(row.month)),
+    datasets: [
+      {
+        label: "実際の評価額",
+        data: visible.map((row) => row.currentValue),
+        borderColor: "#2368bd",
+        backgroundColor: "#2368bd",
+        borderDash: []
+      },
+      {
+        label: "累計入金額",
+        data: visible.map((row) => row.totalDeposits),
+        borderColor: "#64748b",
+        backgroundColor: "#64748b"
+      },
+      ...rates.map((rate, index) => ({
+        label: rateLabels[index],
+        data: visible.map((row) => row.estimates[index]),
+        borderColor: rateColors[index],
+        backgroundColor: rateColors[index],
+        borderDash: [6, 4],
+        hidden: rate === null || !selectedRates[index]
+      }))
+    ]
+  };
+  const options = chartOptions("比較グラフ");
+  options.animation = false;
+  options.datasets = { line: { spanGaps: false, borderWidth: 2, pointRadius: visible.length === 1 ? 5 : 2 } };
+  options.plugins.title.display = false;
+  options.plugins.legend.onClick = null;
+  options.plugins.legend.labels.filter = (item) => !item.hidden;
+  options.scales.x.ticks = { maxTicksLimit: 6, maxRotation: 0 };
+  options.scales.y.ticks.maxTicksLimit = 5;
+
+  try {
+    performanceChart = new Chart(getElement("performanceChart"), { type: "line", data, options });
+  } catch {
+    plot.hidden = true;
+    performanceChartControls.hidden = true;
+    fallback.hidden = false;
+  }
+}
+
 function renderGrowthHistory() {
   const rows = monthlyPerformance(state.funds, currentYearMonth());
-  renderPerformanceComparison(rows);
+  const rates = ["rate1", "rate2", "rate3"].map((id) => {
+    const rate = state[id];
+    return getElement(id).value !== "" && Number.isFinite(rate) && rate >= 0 ? rate : null;
+  });
+  const comparison = compareMonthlyPerformance(rows, rates);
+  const lastRecorded = rows.find((row) => row.currentValue !== null || row.monthlyDeposits !== null || row.comparisonFlow !== null);
+  const depositsByMonth = new Map(rows.map((row) => [row.month, row.totalDeposits]));
+  const history = comparison.filter((row) => row.month <= lastRecorded?.month)
+    .map((row) => ({ ...row, totalDeposits: depositsByMonth.get(row.month) }));
+  performanceChartData = { history, rates };
+  renderPerformanceChart();
+  renderPerformanceComparison(rows, comparison, rates);
   renderMonthlyPerformance(rows);
 }
 
@@ -869,6 +955,10 @@ function activateTab(tabId) {
 
 monthlyPerformanceRange.value = "recent";
 monthlyPerformanceRange.addEventListener("change", () => renderMonthlyPerformance());
+performanceChartRange.value = "12";
+performanceChartRate1.checked = false;
+performanceChartRate3.checked = false;
+performanceChartControls.addEventListener("change", () => renderPerformanceChart());
 
 function initialTabId() {
   return hadSavedData && hasSimulationData() ? "checkTab" : "targetTab";

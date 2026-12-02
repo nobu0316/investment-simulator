@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step3">
+  <link rel="stylesheet" href="style.css?v=20261202-step4">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -284,6 +284,29 @@
         <p class="section-copy performance-comparison-note" id="performanceComparisonPending" hidden>初期実績の反映済み年月が未確認の銘柄は、比較対象外です。</p>
         <p class="period-summary performance-comparison-period" id="performanceComparisonPeriod" hidden></p>
         <p class="section-copy performance-comparison-note" id="performanceComparisonStatus" role="status" hidden></p>
+        <section class="performance-chart" id="performanceChartSection" aria-labelledby="performanceChartTitle" hidden>
+          <h3 id="performanceChartTitle">比較グラフ</h3>
+          <div class="performance-chart-controls" id="performanceChartControls">
+            <label class="field">
+              <span>グラフの表示期間</span>
+              <select class="plain-input" id="performanceChartRange">
+                <option value="3">直近3か月</option>
+                <option value="6">直近6か月</option>
+                <option value="12" selected>直近12か月</option>
+                <option value="all">全期間</option>
+              </select>
+            </label>
+            <div class="performance-chart-rates" role="group" aria-label="追加表示する想定利回り">
+              <label><input type="checkbox" id="performanceChartRate1"><span id="performanceChartRate1Label">想定利回り1</span></label>
+              <label><input type="checkbox" id="performanceChartRate3"><span id="performanceChartRate3Label">想定利回り3</span></label>
+            </div>
+          </div>
+          <div class="performance-chart-plot" id="performanceChartPlot">
+            <canvas id="performanceChart" role="img" aria-label="実際の評価額、累計入金額、想定評価額の月別推移"></canvas>
+          </div>
+          <p class="section-copy" id="performanceChartSingle" hidden>評価額の記録は1か月分です。実績が蓄積されると推移を比較できます。</p>
+          <p class="section-copy" id="performanceChartFallback" hidden>グラフを表示できません。金額は下の比較表で確認できます。</p>
+        </section>
         <div class="table-wrap performance-table-wrap" id="performanceComparisonTable" hidden>
           <table class="performance-table" role="table" aria-labelledby="performanceComparisonTitle" aria-describedby="performanceComparisonNote">
             <thead role="rowgroup">
@@ -446,7 +469,7 @@
   </main>
 
   <script src="ledger.js?v=20261202-step3"></script>
-  <script src="script.js?v=20261202-step3"></script>
+  <script src="script.js?v=20261202-step4"></script>
   <script src="holdings.js?v=20261202"></script>
 </body>
 </html>

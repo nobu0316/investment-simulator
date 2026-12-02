@@ -33,7 +33,7 @@ function cloneData(value) {
 
 const targetFields = ["targetAmount", "targetYearMonth", "rate1", "rate2", "rate3"];
 const increaseScenarioFields = ["increaseScenario1", "increaseScenario2", "increaseScenario3"];
-const state = { ...cloneData(defaults), targetHistory: [], monthlySimulations: {} };
+let state = { ...cloneData(defaults), targetHistory: [], monthlySimulations: {} };
 
 const targetForm = document.getElementById("targetForm");
 const errorMessage = document.getElementById("errorMessage");
@@ -253,18 +253,19 @@ function migrateSavedData(saved) {
   return migrated;
 }
 
-async function updateState(applyChange) {
+function checkSavedState() {
+  if (localStorage.getItem(STORAGE_KEY) !== savedStateRaw) {
+    throw new Error("別のタブで変更が保存されました。ページを再読み込みしてから操作してください。");
+  }
+}
+
+async function commitState(makeNext, { restoring = false } = {}) {
   function save() {
-    if (storageLoadError) throw storageLoadError;
-    const next = cloneData(state);
-    applyChange(next);
+    if (storageLoadError && !restoring) throw storageLoadError;
+    let next;
     try {
-      if (localStorage.getItem(STORAGE_KEY) !== savedStateRaw) {
-        throw new Error("別のタブで変更が保存されました。ページを再読み込みしてから操作してください。");
-      }
-      if (targetSettingsChanged(state, next) && !targetSettingsError(next)) {
-        next.targetHistory.push(targetHistoryRecord(next));
-      }
+      checkSavedState();
+      next = makeNext();
       const raw = JSON.stringify(next);
       if (raw !== savedStateRaw) {
         localStorage.setItem(STORAGE_KEY, raw);
@@ -276,7 +277,8 @@ async function updateState(applyChange) {
       }
       throw error;
     }
-    Object.assign(state, next);
+    state = next;
+    if (restoring) storageLoadError = null;
   }
 
   if (navigator.locks) {
@@ -284,6 +286,39 @@ async function updateState(applyChange) {
   } else {
     save();
   }
+}
+
+function updateState(applyChange) {
+  return commitState(() => {
+    const next = cloneData(state);
+    applyChange(next);
+    if (targetSettingsChanged(state, next) && !targetSettingsError(next)) {
+      next.targetHistory.push(targetHistoryRecord(next));
+    }
+    return next;
+  });
+}
+
+function initialMigratedGoal(saved, loaded, isLegacy) {
+  const settings = Object.fromEntries(targetFields.map((id) => {
+    const value = saved[id];
+    if (id === "targetYearMonth") {
+      const hasSavedDate = parseYearMonth(value) || (isLegacy && normalizeNumber(saved.targetYears) > 0);
+      return [id, hasSavedDate ? loaded[id] : ""];
+    }
+    return [id, typeof value === "string" && value.trim() ? Number(value) : value];
+  }));
+  return targetSettingsError(settings) ? null : targetHistoryRecord(settings);
+}
+
+function migrateBackupData(data, version) {
+  const loaded = version === 1 ? migrateSavedData(data) : cloneData(data);
+  if (version < 3) {
+    const initial = initialMigratedGoal(data, loaded, version === 1);
+    loaded.targetHistory = initial ? [initial] : [];
+  }
+  loaded.monthlySimulations ??= {};
+  return loaded;
 }
 
 async function loadState() {
@@ -322,16 +357,9 @@ async function loadState() {
     if (localStorage.getItem(sourceKey) !== raw) {
       throw new Error("移行元のデータが更新されました。ページを再読み込みしてください。");
     }
-    const initialSettings = Object.fromEntries(targetFields.map((id) => {
-      const value = saved[id];
-      if (id === "targetYearMonth") {
-        const hasSavedDate = parseYearMonth(value) || (isLegacy && normalizeNumber(saved.targetYears) > 0);
-        return [id, hasSavedDate ? loaded[id] : ""];
-      }
-      return [id, typeof value === "string" && value.trim() ? Number(value) : value];
-    }));
-    if (!next.targetHistory.length && !targetSettingsError(initialSettings)) {
-      next.targetHistory.push(targetHistoryRecord(initialSettings));
+    if (!next.targetHistory.length) {
+      const initial = initialMigratedGoal(saved, loaded, isLegacy);
+      if (initial) next.targetHistory.push(initial);
     }
   });
 }

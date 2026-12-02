@@ -141,6 +141,51 @@ h2 {
   margin-bottom: 12px;
 }
 
+.backup-panel {
+  max-width: 820px;
+}
+
+.backup-notice {
+  margin: 4px 0 12px;
+}
+
+.backup-actions {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.backup-actions .field {
+  width: 100%;
+  max-width: 390px;
+  min-width: 0;
+}
+
+.backup-actions input {
+  font-size: 1rem;
+}
+
+.backup-actions button,
+.backup-preview button {
+  min-height: 44px;
+}
+
+.backup-preview {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.backup-preview h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.backup-preview button {
+  margin-top: 12px;
+}
+
 .deposit-power-mode {
   max-width: 16rem;
 }

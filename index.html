@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step6-4">
+  <link rel="stylesheet" href="style.css?v=20261202-step7">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -77,6 +77,29 @@
           </div>
         </fieldset>
       </form>
+      <details class="input-panel holding-section backup-panel">
+        <summary>バックアップ・復元</summary>
+        <p class="section-copy backup-notice">JSONファイルには個人の資産情報が含まれます。保存先と共有先にご注意ください。作成・復元はこのブラウザー内で行います。</p>
+        <div class="backup-actions">
+          <button class="ghost-button" type="button" id="backupExport">現在のデータをバックアップ</button>
+          <label class="field">
+            <span>復元するJSONファイル</span>
+            <input class="plain-input" type="file" id="backupFile" accept=".json,application/json">
+          </label>
+        </div>
+        <div class="backup-preview" id="backupPreview" hidden>
+          <h3>復元するデータの確認</h3>
+          <dl class="holding-figures">
+            <div><dt>銘柄数</dt><dd id="backupFundCount"></dd></div>
+            <div><dt>月次記録期間</dt><dd id="backupRecordPeriod"></dd></div>
+            <div><dt>バックアップ日時</dt><dd id="backupTimestamp"></dd></div>
+            <div><dt>データ構造バージョン</dt><dd id="backupVersion"></dd></div>
+          </dl>
+          <p class="section-copy">復元すると現在の保存データを置き換えます。復元前に、上のボタンで現在のデータを退避できます。</p>
+          <button class="primary-button" type="button" id="backupRestore" disabled>このデータで復元</button>
+        </div>
+        <p class="fund-feedback" id="backupStatus" role="status"></p>
+      </details>
     </section>
 
     <section class="tab-panel" id="fundsTab">
@@ -578,7 +601,8 @@
   </main>
 
   <script src="ledger.js?v=20261202-step6-4"></script>
-  <script src="script.js?v=20261202-step6-4"></script>
+  <script src="script.js?v=20261202-step7"></script>
   <script src="holdings.js?v=20261202-step6-2"></script>
+  <script src="backup.js?v=20261202-step7"></script>
 </body>
 </html>

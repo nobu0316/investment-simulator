@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202">
+  <link rel="stylesheet" href="style.css?v=20261202-step2">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -276,6 +276,36 @@
           </div>
         </div>
       </section>
+      <section class="table-section" aria-labelledby="monthlyPerformanceTitle">
+        <div class="section-heading monthly-performance-heading">
+          <h2 id="monthlyPerformanceTitle">月別運用実績</h2>
+          <label class="field">
+            <span>表示期間</span>
+            <select class="plain-input" id="monthlyPerformanceRange">
+              <option value="recent" selected>直近6か月</option>
+              <option value="all">全期間</option>
+            </select>
+          </label>
+        </div>
+        <p class="section-copy monthly-performance-note" id="monthlyPerformanceNote">評価額合計は、対象銘柄すべての月次評価額が揃った月に表示します。入金額は記録済みの純入金を集計します。運用増減額では、新たに管理を始めた銘柄の初期評価額も差し引きます。</p>
+        <p class="section-copy monthly-performance-note" id="monthlyPerformancePending" hidden>初期実績の反映済み年月が未確認の銘柄は、月別集計の対象外です。</p>
+        <p class="section-copy" id="monthlyPerformanceEmpty" role="status" hidden>月別の運用実績はまだありません。</p>
+        <div class="table-wrap monthly-performance-wrap" id="monthlyPerformanceTable" hidden>
+          <table class="monthly-performance-table" role="table" aria-labelledby="monthlyPerformanceTitle" aria-describedby="monthlyPerformanceNote">
+            <thead role="rowgroup">
+              <tr role="row" id="monthlyPerformanceColumns">
+                <th scope="col" role="columnheader">対象年月</th>
+                <th scope="col" role="columnheader">評価額合計</th>
+                <th scope="col" role="columnheader">当月入金額</th>
+                <th scope="col" role="columnheader">累計入金額</th>
+                <th scope="col" role="columnheader">評価額増減</th>
+                <th scope="col" role="columnheader">入金を除いた運用増減額</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup" id="monthlyPerformanceRows"></tbody>
+          </table>
+        </div>
+      </section>
     </section>
 
     <section class="tab-panel" id="checkTab">
@@ -393,8 +423,8 @@
     </footer>
   </main>
 
-  <script src="ledger.js?v=20261202"></script>
-  <script src="script.js?v=20261202"></script>
+  <script src="ledger.js?v=20261202-step2"></script>
+  <script src="script.js?v=20261202-step2"></script>
   <script src="holdings.js?v=20261202"></script>
 </body>
 </html>

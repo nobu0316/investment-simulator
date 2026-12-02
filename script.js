@@ -1,8 +1,8 @@
 const LEGACY_STORAGE_KEY = "depositPowerCheckInputs";
 const STORAGE_KEY = "depositPowerCheckInputs.v2";
 const {
-  canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, pendingDeposits, profitFrom,
-  project, recordDeposit, recordValuation, regularAmount, scheduledChange
+  canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, monthlyPerformance,
+  pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange
 } = InvestmentLedger;
 
 const defaults = {
@@ -51,6 +51,10 @@ const scenarioChartDetails = document.querySelector(".scenario-chart-details");
 const lineChartFallback = document.getElementById("lineChartFallback");
 const achievementChartFallback = document.getElementById("achievementChartFallback");
 const increaseScenarioChartFallback = document.getElementById("increaseScenarioChartFallback");
+const monthlyPerformanceRange = document.getElementById("monthlyPerformanceRange");
+const monthlyPerformanceRows = document.getElementById("monthlyPerformanceRows");
+const monthlyPerformanceLabels = [...document.getElementById("monthlyPerformanceColumns").cells].slice(1)
+  .map((cell) => cell.textContent);
 
 let lineChart;
 let achievementChart;
@@ -777,6 +781,30 @@ function render() {
   }
 }
 
+function renderMonthlyPerformance() {
+  const rows = monthlyPerformance(state.funds, currentYearMonth());
+  const visible = monthlyPerformanceRange.value === "all" ? rows : rows.slice(0, 6);
+  getElement("monthlyPerformanceEmpty").hidden = visible.length > 0;
+  getElement("monthlyPerformanceTable").hidden = visible.length === 0;
+  getElement("monthlyPerformancePending").hidden = !state.funds.some((fund) => !fund.startMonth);
+
+  monthlyPerformanceRows.innerHTML = visible.map((row) => {
+    const amounts = [
+      row.currentValue === null ? "未記録" : formatYen(row.currentValue),
+      row.monthlyDeposits === null ? "未記録" : formatYen(row.monthlyDeposits),
+      formatYen(row.totalDeposits),
+      row.valueChange === null ? "—" : formatSignedYen(row.valueChange),
+      row.investmentChange === null ? "—" : formatSignedYen(row.investmentChange)
+    ];
+    return `<tr role="row">
+      <th scope="row" role="rowheader">${formatYearMonth(row.month)}</th>
+      ${amounts.map((amount, index) => `
+        <td role="cell"><span class="monthly-performance-label" aria-hidden="true">${monthlyPerformanceLabels[index]}</span><span>${amount}</span></td>
+      `).join("")}
+    </tr>`;
+  }).join("");
+}
+
 function activateTab(tabId) {
   const targetPanel = document.getElementById(tabId);
   if (!targetPanel) return;
@@ -789,10 +817,14 @@ function activateTab(tabId) {
     panel.classList.toggle("is-active", panel.id === tabId);
   });
 
+  if (tabId === "growthTab") renderMonthlyPerformance();
   if (lineChart) lineChart.resize();
   if (achievementChart) achievementChart.resize();
   if (increaseScenarioChart) increaseScenarioChart.resize();
 }
+
+monthlyPerformanceRange.value = "recent";
+monthlyPerformanceRange.addEventListener("change", renderMonthlyPerformance);
 
 function initialTabId() {
   return hadSavedData && hasSimulationData() ? "checkTab" : "targetTab";

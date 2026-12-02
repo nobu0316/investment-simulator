@@ -96,6 +96,60 @@ const InvestmentLedger = (() => {
       : `${month.slice(0, 4)}-${String(monthNumber + 1).padStart(2, "0")}`;
   }
 
+  function monthlyPerformance(funds, throughMonth) {
+    const tracked = funds.filter((fund) => fund.startMonth).map((fund) => ({
+      fund,
+      firstMonth: fund.baseline?.throughMonth ?? fund.startMonth,
+      investedAmount: fund.baseline?.investedAmount ?? 0
+    }));
+    const firstMonth = tracked.flatMap(({ fund }) => [fund.baseline?.throughMonth, ...Object.keys(fund.records)])
+      .filter((month) => month && month <= throughMonth).sort()[0];
+    if (!firstMonth) return [];
+
+    const rows = [];
+    let previousValue = null;
+    for (let month = firstMonth; month <= throughMonth; month = addMonth(month)) {
+      let currentValue = 0;
+      let monthlyDeposits = 0;
+      let totalDeposits = 0;
+      let openingValue = 0;
+      let hasDeposit = false;
+      let missingDeposit = false;
+
+      for (const position of tracked) {
+        if (month < position.firstMonth) continue;
+        const { fund } = position;
+        const record = fund.records[month];
+        const hasRecordedDeposit = record?.regularAmount != null || record?.extraAmount != null;
+        const isOpeningMonth = fund.baseline?.throughMonth === month;
+
+        currentValue = currentValue === null || record?.currentValue == null ? null : currentValue + record.currentValue;
+        monthlyDeposits += (record?.regularAmount ?? 0) + (record?.extraAmount ?? 0);
+        hasDeposit ||= hasRecordedDeposit;
+        missingDeposit ||= !isOpeningMonth && !hasRecordedDeposit;
+        position.investedAmount = record?.investedAmount ?? position.investedAmount;
+        totalDeposits += position.investedAmount;
+
+        if (isOpeningMonth) {
+          // An opening balance joins the portfolio without an investment gain.
+          openingValue = openingValue === null || fund.baseline.currentValue == null
+            ? null : openingValue + fund.baseline.currentValue;
+        }
+      }
+
+      const valueChange = currentValue === null || previousValue === null ? null : currentValue - previousValue;
+      const investmentChange = valueChange === null || missingDeposit || openingValue === null
+        ? null : valueChange - monthlyDeposits - openingValue;
+      rows.push({
+        month, currentValue, monthlyDeposits: hasDeposit ? monthlyDeposits : null, totalDeposits,
+        valueChange, investmentChange
+      });
+      previousValue = currentValue;
+      if (month === throughMonth) break;
+    }
+    return rows.reverse();
+  }
+
   function canValue(fund, month) {
     return Boolean(month && fund.startMonth && month >= (fund.baseline?.throughMonth ?? fund.startMonth));
   }
@@ -190,7 +244,7 @@ const InvestmentLedger = (() => {
   }
 
   return { canValue, confirmBaseline, createFund, firstActualMonth, forecastDeposits, fundBalance, importLegacyFunds,
-    pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange };
+    monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit, recordValuation, regularAmount, scheduledChange };
 })();
 
 if (typeof module !== "undefined") module.exports = InvestmentLedger;

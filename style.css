@@ -952,6 +952,38 @@ tr:last-child td {
   gap: 10px;
 }
 
+#fundList .holding-actions {
+  flex-wrap: wrap;
+}
+
+.contribution-correction-dialog {
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.contribution-correction-dialog::backdrop {
+  background: rgba(22, 39, 44, 0.55);
+}
+
+.contribution-correction-dialog form {
+  display: grid;
+  gap: 12px;
+}
+
+.contribution-correction-dialog h3,
+.contribution-correction-dialog .section-copy {
+  margin: 0;
+}
+
+.contribution-correction-dialog button {
+  min-height: 44px;
+}
+
 .holding-card button {
   justify-self: start;
 }

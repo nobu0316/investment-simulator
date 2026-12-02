@@ -3,7 +3,8 @@ const PREVIOUS_STORAGE_KEY = "depositPowerCheckInputs.v2";
 const STORAGE_KEY = "depositPowerCheckInputs.v3";
 const MONTHLY_SIMULATION_VERSION = 1;
 const {
-  canValue, compareContributionPlans, compareMonthlyPerformance, confirmBaseline, createFund, currentContributionPlan, firstActualMonth,
+  canValue, compareContributionPlans, compareMonthlyPerformance, confirmBaseline, contributionBalanceThrough,
+  correctContributionBalance, createFund, currentContributionPlan, firstActualMonth,
   forecastDeposits, fundBalance, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
   recordValuation, regularAmount, scheduledChange, simulationAdditionalAmount, simulationChartPoints,
   simulationComparableRates
@@ -467,17 +468,29 @@ function chartMonthPoints(targetMonths) {
   return points;
 }
 
+function projectionRoundoff(values, future) {
+  if (!Number.isFinite(future)) return 0;
+  // Allow for floating-point error in the monthly projection without rounding away real yen fractions.
+  const scale = Math.max(Math.abs(future), Math.abs(values.targetAmount));
+  return Math.min(0.000001, Number.EPSILON * scale * (values.targetMonths + 2));
+}
+
+function projectedDifference(values, future) {
+  const difference = future - values.targetAmount;
+  return Math.abs(difference) <= projectionRoundoff(values, future) ? 0 : difference;
+}
+
 function requiredAdditionalContribution(values, annualRate, future) {
-  const shortfall = values.targetAmount - future;
+  const shortfall = -projectedDifference(values, future);
   if (shortfall <= 0) return 0;
   const extraGrowth = project(0, Array(values.targetMonths).fill(0), annualRate, 1).at(-1);
-  return Math.ceil(shortfall / extraGrowth);
+  return Math.ceil((shortfall - projectionRoundoff(values, future)) / extraGrowth);
 }
 
 function requiredAnnualRate(values) {
   const zeroRateValue = futureValue(values, 0);
 
-  if (zeroRateValue >= values.targetAmount) {
+  if (projectedDifference(values, zeroRateValue) >= 0) {
     return 0;
   }
 
@@ -485,19 +498,19 @@ function requiredAnnualRate(values) {
   let high = 100;
   let highValue = futureValue(values, high);
 
-  while (highValue < values.targetAmount && high < 1000) {
+  while (projectedDifference(values, highValue) < 0 && high < 1000) {
     high *= 2;
     highValue = futureValue(values, high);
   }
 
-  if (highValue < values.targetAmount) {
+  if (projectedDifference(values, highValue) < 0) {
     return null;
   }
 
   for (let i = 0; i < 80; i += 1) {
     const mid = (low + high) / 2;
     const midValue = futureValue(values, mid);
-    if (midValue >= values.targetAmount) {
+    if (projectedDifference(values, midValue) >= 0) {
       high = mid;
     } else {
       low = mid;
@@ -513,7 +526,7 @@ function getScenarioResults(values) {
   return rates.map((rate) => {
     const series = project(values.currentValue, values.deposits, rate);
     const future = series.at(-1);
-    const difference = future - values.targetAmount;
+    const difference = projectedDifference(values, future);
     const additional = requiredAdditionalContribution(values, rate, future);
 
     return {
@@ -618,13 +631,14 @@ function saveMonthlySimulation(next, month, confirmedAt) {
   });
 }
 
-function correctMonthlySimulationDeposits(next, fundId, fromMonth, difference, recordedAt) {
+function correctMonthlySimulationDeposits(next, fundId, fromMonth, difference, recordedAt, { preserveResults = false } = {}) {
   if (difference === 0) return;
   for (const [month, record] of Object.entries(next.monthlySimulations)) {
     if (month >= fromMonth && record.fundIds.includes(fundId)) {
-      next.monthlySimulations[month] = calculateMonthlySimulation({
+      const corrected = {
         ...record, totalDeposits: record.totalDeposits + difference, recordedAt
-      });
+      };
+      next.monthlySimulations[month] = preserveResults ? corrected : calculateMonthlySimulation(corrected);
     }
   }
 }
@@ -650,11 +664,12 @@ function getIncreaseScenarioResults(values) {
     const label = index === 0 ? "登録済みの積立予定" : `シナリオ${index}`;
     const predictions = rates.map((rate) => {
       const future = futureValue(values, rate, increase);
+      const difference = projectedDifference(values, future);
       return {
         rate,
         future,
-        difference: future - values.targetAmount,
-        achieved: future >= values.targetAmount
+        difference,
+        achieved: difference >= 0
       };
     });
 
@@ -1157,7 +1172,8 @@ function renderGrowthHistory() {
     return getElement(id).value !== "" && Number.isFinite(rate) && rate >= 0 ? rate : null;
   });
   const comparison = compareMonthlyPerformance(rows, rates);
-  const lastRecorded = rows.find((row) => row.currentValue !== null || row.monthlyDeposits !== null || row.comparisonFlow !== null);
+  const lastRecorded = rows.find((row, index) => row.currentValue !== null || row.monthlyDeposits !== null ||
+    row.comparisonFlow !== null || (rows[index + 1] && row.totalDeposits !== rows[index + 1].totalDeposits));
   const depositsByMonth = new Map(rows.map((row) => [row.month, row.totalDeposits]));
   const history = comparison.filter((row) => row.month <= lastRecorded?.month)
     .map((row) => ({ ...row, totalDeposits: depositsByMonth.get(row.month) }));

@@ -62,23 +62,57 @@ const InvestmentLedger = (() => {
     };
   }
 
-  function refreshRecords(fund) {
+  function contributionBalances(fund) {
+    const adjustments = new Map();
+    for (const { month, difference } of fund.contributionCorrections ?? []) {
+      adjustments.set(month, (adjustments.get(month) ?? 0) + difference);
+    }
+    const months = [...new Set([...Object.keys(fund.records), ...adjustments.keys()])].sort();
     let investedAmount = fund.baseline?.investedAmount ?? 0;
-    for (const month of Object.keys(fund.records).sort()) {
+    return new Map(months.map((month) => {
       const record = fund.records[month];
-      investedAmount += (record.regularAmount ?? 0) + (record.extraAmount ?? 0);
+      investedAmount += (record?.regularAmount ?? 0) + (record?.extraAmount ?? 0) + (adjustments.get(month) ?? 0);
+      return [month, investedAmount];
+    }));
+  }
+
+  function contributionBalanceThrough(fund, throughMonth) {
+    let investedAmount = fund.baseline?.investedAmount ?? 0;
+    for (const [month, balance] of contributionBalances(fund)) {
+      if (throughMonth && month > throughMonth) break;
+      investedAmount = balance;
+    }
+    return investedAmount;
+  }
+
+  function refreshRecords(fund, fromMonth) {
+    for (const [month, investedAmount] of contributionBalances(fund)) {
+      const record = fund.records[month];
+      if (!record || (fromMonth && month < fromMonth)) continue;
       Object.assign(record, { investedAmount, ...profitFrom(record.currentValue, investedAmount) });
     }
+  }
+
+  function correctContributionBalance(fund, month, after, updatedAt) {
+    if (!canValue(fund, month)) throw new Error("積立開始月または初期実績の反映済み年月以降を指定してください。");
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error("累計入金額は0円以上の整数で入力してください。");
+    const before = contributionBalanceThrough(fund, month);
+    const difference = after - before;
+    if (difference === 0) return null;
+
+    const correction = { fundId: fund.id, month, updatedAt, before, after, difference };
+    (fund.contributionCorrections ??= []).push(correction);
+    refreshRecords(fund, month);
+    return correction;
   }
 
   function fundBalance(fund) {
     let currentValue = fund.baseline?.currentValue ?? null;
     let valuationMonth = fund.baseline?.throughMonth ?? null;
-    let investedAmount = fund.baseline?.investedAmount ?? 0;
+    const investedAmount = contributionBalanceThrough(fund);
     let depositMonth = null;
     for (const month of Object.keys(fund.records).sort()) {
       const record = fund.records[month];
-      investedAmount = record.investedAmount;
       if (record.regularAmount !== null || record.extraAmount !== null) depositMonth = month;
       if (record.currentValue !== null) {
         currentValue = record.currentValue;
@@ -100,9 +134,10 @@ const InvestmentLedger = (() => {
     const tracked = funds.filter((fund) => fund.startMonth).map((fund) => ({
       fund,
       firstMonth: fund.baseline?.throughMonth ?? fund.startMonth,
-      investedAmount: fund.baseline?.investedAmount ?? 0
+      investedAmount: fund.baseline?.investedAmount ?? 0,
+      balances: contributionBalances(fund)
     }));
-    const firstMonth = tracked.flatMap(({ fund }) => [fund.baseline?.throughMonth, ...Object.keys(fund.records)])
+    const firstMonth = tracked.flatMap(({ fund, balances }) => [fund.baseline?.throughMonth, ...balances.keys()])
       .filter((month) => month && month <= throughMonth).sort()[0];
     if (!firstMonth) return [];
 
@@ -127,7 +162,7 @@ const InvestmentLedger = (() => {
         monthlyDeposits += (record?.regularAmount ?? 0) + (record?.extraAmount ?? 0);
         hasDeposit ||= hasRecordedDeposit;
         missingDeposit ||= !isOpeningMonth && !hasRecordedDeposit;
-        position.investedAmount = record?.investedAmount ?? position.investedAmount;
+        position.investedAmount = position.balances.get(month) ?? position.investedAmount;
         totalDeposits += position.investedAmount;
 
         if (isOpeningMonth) {
@@ -346,7 +381,8 @@ const InvestmentLedger = (() => {
     return { changes, hasSameTotalChanges };
   }
 
-  return { canValue, compareMonthlyPerformance, confirmBaseline, createFund, currentContributionPlan, firstActualMonth, forecastDeposits,
+  return { canValue, compareMonthlyPerformance, confirmBaseline, contributionBalanceThrough, correctContributionBalance,
+    createFund, currentContributionPlan, firstActualMonth, forecastDeposits,
     fundBalance, importLegacyFunds, monthlyPerformance, pendingDeposits, profitFrom, project, recordDeposit,
     recordValuation, regularAmount, scheduledChange, simulationAdditionalAmount, simulationChartPoints,
     simulationComparableRates, compareContributionPlans };

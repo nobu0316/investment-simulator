@@ -1,6 +1,6 @@
 const InvestmentBackup = (() => {
   const format = "investment-simulator-backup";
-  const schemaVersion = 3;
+  const schemaVersion = 4;
   const blockedKeys = new Set(["__proto__", "constructor", "prototype"]);
   const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   const string = (value) => typeof value === "string";
@@ -45,7 +45,7 @@ const InvestmentBackup = (() => {
     }
   }
 
-  function validateFund(fund, path) {
+  function validateFund(fund, path, version) {
     fields(fund, path, { id, name: string, accountType: string, memo: string, startMonth: nullable(month),
       baseline: nullable(object), records: object });
     validateSchedule(fund.schedule, `${path}.schedule`, true);
@@ -70,6 +70,19 @@ const InvestmentBackup = (() => {
         currentValue: nullable(nonNegative), investedAmount: number, profit: nullable(number), profitRate: nullable(number)
       });
       expect(key === record.month && key >= (fund.baseline?.throughMonth ?? fund.startMonth), rowPath);
+    }
+    if (Object.hasOwn(fund, "contributionCorrections")) {
+      expect(version >= 4 && Array.isArray(fund.contributionCorrections), `${path}.contributionCorrections`);
+      for (const [index, correction] of fund.contributionCorrections.entries()) {
+        const correctionPath = `${path}.contributionCorrections[${index}]`;
+        fields(correction, correctionPath, {
+          fundId: id, month, updatedAt: timestamp, before: number,
+          after: (value) => Number.isSafeInteger(value) && value >= 0, difference: number
+        });
+        expect(fund.startMonth && correction.fundId === fund.id &&
+          correction.month >= (fund.baseline?.throughMonth ?? fund.startMonth) &&
+          correction.difference === correction.after - correction.before, correctionPath);
+      }
     }
   }
 
@@ -114,7 +127,7 @@ const InvestmentBackup = (() => {
       targetAmount: number, targetYearMonth: (value) => value === "" || month(value),
       rate1: number, rate2: number, rate3: number, increaseScenarios: three(number), funds: Array.isArray
     });
-    for (const [index, fund] of data.funds.entries()) validateFund(fund, `funds[${index}]`);
+    for (const [index, fund] of data.funds.entries()) validateFund(fund, `funds[${index}]`, version);
     unique(data.funds.map((fund) => fund.id), "funds.id");
 
     if (version < 3) {
@@ -177,12 +190,14 @@ const InvestmentBackup = (() => {
     let version;
     let exportedAt = null;
     if (hasEnvelope) {
-      if (root.format !== format || ![1, 2, schemaVersion].includes(root.schemaVersion)) {
+      if (root.format !== format || ![1, 2, 3, schemaVersion].includes(root.schemaVersion)) {
         throw new Error("このバックアップ形式またはデータ構造バージョンには対応していません。");
       }
       expect(timestamp(root.exportedAt), "exportedAt");
       expect(object(root.data), "data");
       ({ data, schemaVersion: version, exportedAt } = root);
+    } else if (Array.isArray(root.funds) && root.funds.some((fund) => object(fund) && Object.hasOwn(fund, "contributionCorrections"))) {
+      version = schemaVersion;
     } else if (Object.hasOwn(root, "targetHistory") || Object.hasOwn(root, "monthlySimulations")) {
       version = 3;
     } else if (Array.isArray(root.funds) && (root.funds.some((fund) => object(fund) && Object.hasOwn(fund, "schedule")) ||
@@ -214,7 +229,7 @@ const InvestmentBackup = (() => {
     return [months[0] ?? null, months.at(-1) ?? null];
   }
 
-  return { decode, encode, monthlyPeriod, validateCurrent: (data) => validateModern(data, schemaVersion, true) };
+  return { schemaVersion, decode, encode, monthlyPeriod, validateCurrent: (data) => validateModern(data, schemaVersion, true) };
 })();
 
 if (typeof module !== "undefined") module.exports = InvestmentBackup;
@@ -268,7 +283,9 @@ function initializeBackupControls() {
       getElement("backupTimestamp").textContent = imported.exportedAt
         ? new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" }).format(new Date(imported.exportedAt))
         : "記録なし";
-      getElement("backupVersion").textContent = imported.version === 3 ? "3" : `${imported.version}（復元時に3へ移行）`;
+      const version = InvestmentBackup.schemaVersion;
+      getElement("backupVersion").textContent = imported.version === version
+        ? String(version) : `${imported.version}（復元時に${version}へ移行）`;
       prepared = data;
       preview.hidden = false;
       restore.disabled = false;

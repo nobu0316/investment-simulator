@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step7">
+  <link rel="stylesheet" href="style.css?v=20261202-contribution-correction">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -229,8 +229,35 @@
 
         <section class="holding-subsection">
           <h3>銘柄一覧</h3>
+          <p class="fund-feedback" id="fundListStatus" role="status"></p>
           <div class="holding-grid" id="fundList"></div>
         </section>
+        <dialog class="contribution-correction-dialog" id="contributionCorrectionDialog" aria-labelledby="contributionCorrectionTitle">
+          <form id="contributionCorrectionForm" novalidate>
+            <h3 id="contributionCorrectionTitle">累計入金額修正</h3>
+            <p class="section-copy" id="contributionCorrectionFundName"></p>
+            <div id="contributionCorrectionCurrent"></div>
+            <label class="field">
+              <span>修正対象年月</span>
+              <input class="plain-input" type="month" id="contributionCorrectionMonth" required>
+            </label>
+            <p class="holding-note" id="contributionCorrectionConfirmed"></p>
+            <label class="field">
+              <span>修正後の累計入金額（対象月時点）</span>
+              <div class="input-with-unit">
+                <input type="number" id="contributionCorrectionAmount" min="0" step="1" inputmode="numeric" required>
+                <span>円</span>
+              </div>
+            </label>
+            <div id="contributionCorrectionPreview" aria-live="polite"></div>
+            <p class="holding-note">未確定の入金は、毎月の評価額更新を確定したときに加算されます。</p>
+            <p class="fund-feedback" id="contributionCorrectionStatus" role="status"></p>
+            <div class="form-actions">
+              <button class="primary-button" type="submit" id="contributionCorrectionSubmit">修正を保存</button>
+              <button class="ghost-button" type="button" id="contributionCorrectionCancel">キャンセル</button>
+            </div>
+          </form>
+        </dialog>
       </details>
 
       <details class="input-panel holding-section">
@@ -600,9 +627,9 @@
     </footer>
   </main>
 
-  <script src="ledger.js?v=20261202-step6-4"></script>
-  <script src="script.js?v=20261202-step7"></script>
-  <script src="holdings.js?v=20261202-step6-2"></script>
-  <script src="backup.js?v=20261202-step7"></script>
+  <script src="ledger.js?v=20261202-contribution-correction"></script>
+  <script src="script.js?v=20261202-contribution-correction"></script>
+  <script src="holdings.js?v=20261202-contribution-correction"></script>
+  <script src="backup.js?v=20261202-contribution-correction"></script>
 </body>
 </html>

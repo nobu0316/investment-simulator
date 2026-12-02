@@ -6,10 +6,19 @@ const historyFund = getElement("historyFund");
 const scheduleFund = getElement("scheduleFund");
 const depositFund = getElement("depositFund");
 const depositMonth = getElement("depositMonth");
+const correctionDialog = getElement("contributionCorrectionDialog");
+const correctionMonth = getElement("contributionCorrectionMonth");
+const correctionAmount = getElement("contributionCorrectionAmount");
+const correctionSubmit = getElement("contributionCorrectionSubmit");
+const correctionCancel = getElement("contributionCorrectionCancel");
+let correctionFundId = null;
+let correctionSaving = false;
+let correctionPreview = null;
 const yenOrEmpty = (value) => value === null ? "—" : formatYen(value);
 const percentOrEmpty = (value) => value === null ? "—" : formatPercent(value);
 const profitOrEmpty = (value) => value === null ? "—" : formatSignedYen(value);
 const updateDateFormatter = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" });
+const correctionDateFormatter = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 
 function datesForDisplay(date) {
   return date ? updateDateFormatter.format(new Date(date)) : "—";
@@ -150,10 +159,71 @@ function renderFundList() {
       ${figures([["今月の積立予定", formatYen(amount)]])}
       <div class="holding-actions">
         <button class="small-button" type="button" data-action="edit" data-id="${escapeHtml(fund.id)}">編集</button>
+        <button class="small-button" type="button" data-action="correct-contributions" data-id="${escapeHtml(fund.id)}">累計入金額修正</button>
         <button class="danger-button" type="button" data-action="delete" data-id="${escapeHtml(fund.id)}">削除</button>
       </div>
     </article>`;
   }).join("") || '<p class="section-copy">登録された銘柄はありません。</p>';
+}
+
+function contributionStatus(fund, month) {
+  const record = fund.records[month];
+  if (record?.regularAmount != null || record?.extraAmount != null) return "確定済み";
+  if (fund.baseline?.throughMonth === month) return "初期実績に反映済み";
+  return "未確定";
+}
+
+function renderContributionCorrectionPreview(fund) {
+  const today = currentYearMonth();
+  const month = correctionMonth.value;
+  const eligible = parseYearMonth(month) && month <= today && canValue(fund, month);
+  const balance = fundBalance(fund);
+  const before = eligible ? contributionBalanceThrough(fund, month) : null;
+  const after = correctionAmount.valueAsNumber;
+  const validAmount = Number.isSafeInteger(after) && after >= 0;
+  const difference = validAmount && before !== null ? after - before : null;
+  const projectedTotal = difference === null ? null : balance.investedAmount + difference;
+  const { profit, profitRate } = projectedTotal === null
+    ? { profit: null, profitRate: null } : profitFrom(balance.currentValue, projectedTotal);
+  getElement("contributionCorrectionCurrent").innerHTML = figures([
+    ["現在評価額", yenOrEmpty(balance.currentValue)],
+    ["現在の累計入金額", formatYen(balance.investedAmount)],
+    ["対象月時点の累計入金額", yenOrEmpty(before)]
+  ]);
+  getElement("contributionCorrectionConfirmed").textContent = `今月の入金実績 ${contributionStatus(fund, today)}` +
+    (eligible && month !== today ? ` ／ 対象月の入金実績 ${contributionStatus(fund, month)}` : "");
+  getElement("contributionCorrectionPreview").innerHTML = figures([
+    ["修正差額", profitOrEmpty(difference)],
+    ["修正後の現在累計入金額", yenOrEmpty(projectedTotal)],
+    ["修正後の評価損益", profitOrEmpty(profit)],
+    ["修正後の損益率", percentOrEmpty(profitRate)]
+  ]);
+  correctionPreview = difference === null ? null : { month, before, after, difference };
+  correctionSubmit.disabled = !correctionPreview || difference === 0 || correctionSaving;
+}
+
+function openContributionCorrection(fund) {
+  const firstMonth = fund.baseline?.throughMonth ?? fund.startMonth;
+  const today = currentYearMonth();
+  const balance = fundBalance(fund);
+  const available = Boolean(firstMonth && firstMonth <= today);
+  correctionFundId = fund.id;
+  correctionMonth.min = firstMonth ?? "";
+  correctionMonth.max = today;
+  correctionMonth.value = available ? balance.depositMonth ?? fund.baseline?.throughMonth ?? firstMonth : "";
+  correctionAmount.value = "";
+  correctionMonth.disabled = !available;
+  correctionAmount.disabled = !available;
+  if (available) {
+    const current = contributionBalanceThrough(fund, correctionMonth.value);
+    if (Number.isSafeInteger(current) && current >= 0) correctionAmount.value = current;
+  }
+  getElement("contributionCorrectionFundName").textContent = fund.name;
+  renderContributionCorrectionPreview(fund);
+  feedback("contributionCorrectionStatus", !firstMonth ? "先に初期実績の反映済み年月を確定してください。" :
+    !available ? "積立開始月以降に修正できます。" : "");
+  correctionDialog.showModal();
+  if (available) correctionAmount.focus();
 }
 
 function renderHistory() {
@@ -166,6 +236,11 @@ function renderHistory() {
   const records = Object.values(fund.records).sort((first, second) => second.month.localeCompare(first.month));
   const baseline = fund.baseline;
   const activeMonths = new Set();
+  const corrections = (fund.contributionCorrections ?? []).slice().reverse().map((correction) => `
+    <li><strong>${formatYearMonth(correction.month)} ${formatYen(correction.before)} → ${formatYen(correction.after)}
+      （${formatSignedYen(correction.difference)}）</strong>
+      <span>${correctionDateFormatter.format(new Date(correction.updatedAt))}</span></li>
+  `);
   const scheduleHistory = fund.scheduleHistory.slice().reverse().map((change) => {
     const replaced = activeMonths.has(change.month);
     activeMonths.add(change.month);
@@ -196,6 +271,8 @@ function renderHistory() {
     ${scheduleHistory.length ? `<ul class="schedule-history">
       ${scheduleHistory.join("")}
     </ul>` : '<p class="section-copy">積立額の変更履歴はまだありません。</p>'}
+    ${corrections.length ? `<h3 class="schedule-history-heading">累計入金額の修正履歴</h3>
+      <ul class="schedule-history">${corrections.join("")}</ul>` : ""}
   `;
 }
 
@@ -365,6 +442,10 @@ fundList.addEventListener("click", async (event) => {
     editFund(fund);
     return;
   }
+  if (button.dataset.action === "correct-contributions") {
+    openContributionCorrection(fund);
+    return;
+  }
   if (!confirm(`${fund.name}と、この銘柄の実績・積立予定を削除しますか？`)) return;
   await submitHolding(event, "fundFormStatus", () => updateState((next) => {
     next.funds = next.funds.filter((item) => item.id !== fund.id);
@@ -372,6 +453,69 @@ fundList.addEventListener("click", async (event) => {
     if (getElement("fundId").value === fund.id) resetFundForm();
     feedback("fundFormStatus", "銘柄を削除しました。");
   });
+});
+
+function updateContributionCorrectionInput() {
+  if (correctionDialog.open) {
+    const fund = findFund(state.funds, correctionFundId);
+    renderContributionCorrectionPreview(fund);
+    const invalidAmount = correctionAmount.value !== "" &&
+      (!Number.isSafeInteger(correctionAmount.valueAsNumber) || correctionAmount.valueAsNumber < 0);
+    feedback("contributionCorrectionStatus", invalidAmount ? "累計入金額は0円以上の整数で入力してください。" : "", invalidAmount);
+  }
+}
+
+correctionMonth.addEventListener("input", updateContributionCorrectionInput);
+correctionMonth.addEventListener("change", updateContributionCorrectionInput);
+correctionAmount.addEventListener("input", updateContributionCorrectionInput);
+
+correctionCancel.addEventListener("click", () => correctionDialog.close());
+correctionDialog.addEventListener("cancel", (event) => {
+  if (correctionSaving) event.preventDefault();
+});
+correctionDialog.addEventListener("close", () => {
+  if (correctionDialog.open) return;
+  [...fundList.querySelectorAll('[data-action="correct-contributions"]')]
+    .find((button) => button.dataset.id === correctionFundId)?.focus();
+  correctionFundId = null;
+  correctionPreview = null;
+});
+
+getElement("contributionCorrectionForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (correctionSaving || !correctionDialog.open) return;
+  const preview = correctionPreview;
+  const id = correctionFundId;
+  correctionSaving = true;
+  correctionSubmit.disabled = true;
+  correctionCancel.disabled = true;
+  try {
+    await submitHolding(event, "contributionCorrectionStatus", () => {
+      const month = monthInput(correctionMonth, currentYearMonth());
+      const amount = amountInput(correctionAmount);
+      if (!preview || preview.month !== month || preview.after !== amount || preview.difference === 0) {
+        throw new Error("修正差額を確認してください。");
+      }
+      return updateState((next) => {
+        const fund = findFund(next.funds, id);
+        if (contributionBalanceThrough(fund, month) !== preview.before) {
+          throw new Error("累計入金額が更新されました。修正差額を確認してから保存してください。");
+        }
+        const now = new Date().toISOString();
+        const correction = correctContributionBalance(fund, month, amount, now);
+        if (correction) {
+          correctMonthlySimulationDeposits(next, id, month, correction.difference, now, { preserveResults: true });
+        }
+      });
+    }, () => {
+      correctionDialog.close();
+      feedback("fundListStatus", "累計入金額の修正を保存しました。");
+    });
+  } finally {
+    correctionSaving = false;
+    correctionCancel.disabled = false;
+    if (correctionDialog.open) renderContributionCorrectionPreview(findFund(state.funds, id));
+  }
 });
 
 getElement("fundCancelButton").addEventListener("click", resetFundForm);

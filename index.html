@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>入金力チェック</title>
-  <link rel="stylesheet" href="style.css?v=20261202-step4">
+  <link rel="stylesheet" href="style.css?v=20261202-step5">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -26,7 +26,7 @@
 
     <p class="error-message" id="errorMessage" aria-live="polite"></p>
 
-    <section class="tab-panel is-active" id="targetTab">
+    <section class="tab-panel" id="targetTab">
       <form class="input-panel target-panel" id="targetForm" novalidate>
         <div class="panel-heading">
           <h2>目標設定</h2>
@@ -258,102 +258,131 @@
     </section>
 
     <section class="tab-panel" id="growthTab">
-      <section class="chart-section">
-        <div class="section-heading">
-          <div>
-            <h2>登録済みの積立予定での資産推移</h2>
-            <p class="section-copy">翌月から目標達成月までの積立予定を、変更適用年月に合わせて反映します。</p>
+      <div class="growth-tab-nav" role="tablist" aria-label="資産推移の表示切り替え">
+        <button class="growth-tab-button" type="button" id="growthPerformanceTab" role="tab" aria-selected="true" aria-controls="growthPerformancePanel">運用実績</button>
+        <button class="growth-tab-button" type="button" id="growthDepositTab" role="tab" aria-selected="false" aria-controls="growthDepositPanel" tabindex="-1">必要入金力</button>
+        <button class="growth-tab-button" type="button" id="growthForecastTab" role="tab" aria-selected="false" aria-controls="growthForecastPanel" tabindex="-1">将来予測</button>
+      </div>
+      <div class="growth-tab-panel" id="growthPerformancePanel" role="tabpanel" aria-labelledby="growthPerformanceTab">
+        <section class="result-panel total-panel" aria-labelledby="growthSummaryTitle">
+          <div class="section-heading">
+            <h2 id="growthSummaryTitle">現在の運用実績サマリー</h2>
           </div>
-        </div>
-        <div class="chart-grid">
-          <div class="chart-box chart-box-wide">
-            <canvas id="lineChart"></canvas>
-            <p class="chart-fallback" id="lineChartFallback"></p>
+          <div class="summary-grid" id="growthSummaryGrid"></div>
+          <p class="holding-note" id="growthSummaryNote" hidden></p>
+        </section>
+        <section class="table-section" aria-labelledby="performanceComparisonTitle">
+          <div class="section-heading performance-comparison-heading">
+            <h2 id="performanceComparisonTitle">実績と想定利回りの比較</h2>
           </div>
-          <div class="chart-box">
-            <canvas id="achievementChart"></canvas>
-            <p class="chart-fallback" id="achievementChartFallback"></p>
+          <p class="section-copy performance-comparison-note" id="performanceComparisonNote">設定した想定利回りと月末入金を前提とする仮想評価額です。実績年利は算出対象外です。</p>
+          <p class="section-copy performance-comparison-note" id="performanceComparisonPending" hidden>初期実績の反映済み年月が未確認の銘柄は、比較対象外です。</p>
+          <p class="period-summary performance-comparison-period" id="performanceComparisonPeriod" hidden></p>
+          <p class="section-copy performance-comparison-note" id="performanceComparisonStatus" role="status" hidden></p>
+          <section class="performance-chart" id="performanceChartSection" aria-labelledby="performanceChartTitle" hidden>
+            <h3 id="performanceChartTitle">比較グラフ</h3>
+            <div class="performance-chart-controls" id="performanceChartControls">
+              <label class="field">
+                <span>グラフの表示期間</span>
+                <select class="plain-input" id="performanceChartRange">
+                  <option value="3">直近3か月</option>
+                  <option value="6">直近6か月</option>
+                  <option value="12" selected>直近12か月</option>
+                  <option value="all">全期間</option>
+                </select>
+              </label>
+              <div class="performance-chart-rates" role="group" aria-label="追加表示する想定利回り">
+                <label><input type="checkbox" id="performanceChartRate1"><span id="performanceChartRate1Label">想定利回り1</span></label>
+                <label><input type="checkbox" id="performanceChartRate3"><span id="performanceChartRate3Label">想定利回り3</span></label>
+              </div>
+            </div>
+            <div class="performance-chart-plot" id="performanceChartPlot">
+              <canvas id="performanceChart" role="img" aria-label="実際の評価額、累計入金額、想定評価額の月別推移"></canvas>
+            </div>
+            <p class="section-copy" id="performanceChartSingle" hidden>評価額の記録は1か月分です。実績が蓄積されると推移を比較できます。</p>
+            <p class="section-copy" id="performanceChartFallback" hidden>グラフを表示できません。金額は下の比較表で確認できます。</p>
+          </section>
+          <div class="table-wrap performance-table-wrap" id="performanceComparisonTable" hidden>
+            <table class="performance-table" role="table" aria-labelledby="performanceComparisonTitle" aria-describedby="performanceComparisonNote">
+              <thead role="rowgroup">
+                <tr role="row" id="performanceComparisonColumns">
+                  <th scope="col" role="columnheader">想定利回り</th>
+                  <th scope="col" role="columnheader">最新の想定評価額</th>
+                  <th scope="col" role="columnheader">実際の評価額</th>
+                  <th scope="col" role="columnheader">実績と想定の差額</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup" id="performanceComparisonRows"></tbody>
+            </table>
           </div>
-        </div>
-      </section>
-      <section class="table-section" aria-labelledby="performanceComparisonTitle">
-        <div class="section-heading performance-comparison-heading">
-          <h2 id="performanceComparisonTitle">実績と想定利回りの比較</h2>
-        </div>
-        <p class="section-copy performance-comparison-note" id="performanceComparisonNote">設定した想定利回りと月末入金を前提とする仮想評価額です。実績年利は算出対象外です。</p>
-        <p class="section-copy performance-comparison-note" id="performanceComparisonPending" hidden>初期実績の反映済み年月が未確認の銘柄は、比較対象外です。</p>
-        <p class="period-summary performance-comparison-period" id="performanceComparisonPeriod" hidden></p>
-        <p class="section-copy performance-comparison-note" id="performanceComparisonStatus" role="status" hidden></p>
-        <section class="performance-chart" id="performanceChartSection" aria-labelledby="performanceChartTitle" hidden>
-          <h3 id="performanceChartTitle">比較グラフ</h3>
-          <div class="performance-chart-controls" id="performanceChartControls">
+        </section>
+        <section class="table-section" aria-labelledby="monthlyPerformanceTitle">
+          <div class="section-heading monthly-performance-heading">
+            <h2 id="monthlyPerformanceTitle">月別運用実績</h2>
             <label class="field">
-              <span>グラフの表示期間</span>
-              <select class="plain-input" id="performanceChartRange">
-                <option value="3">直近3か月</option>
-                <option value="6">直近6か月</option>
-                <option value="12" selected>直近12か月</option>
+              <span>表示期間</span>
+              <select class="plain-input" id="monthlyPerformanceRange">
+                <option value="recent" selected>直近6か月</option>
                 <option value="all">全期間</option>
               </select>
             </label>
-            <div class="performance-chart-rates" role="group" aria-label="追加表示する想定利回り">
-              <label><input type="checkbox" id="performanceChartRate1"><span id="performanceChartRate1Label">想定利回り1</span></label>
-              <label><input type="checkbox" id="performanceChartRate3"><span id="performanceChartRate3Label">想定利回り3</span></label>
+          </div>
+          <p class="section-copy monthly-performance-note" id="monthlyPerformanceNote">評価額合計は、対象銘柄すべての月次評価額が揃った月に表示します。入金額は記録済みの純入金を集計します。運用増減額では、新たに管理を始めた銘柄の初期評価額も差し引きます。</p>
+          <p class="section-copy monthly-performance-note" id="monthlyPerformancePending" hidden>初期実績の反映済み年月が未確認の銘柄は、月別集計の対象外です。</p>
+          <p class="section-copy" id="monthlyPerformanceEmpty" role="status" hidden>月別の運用実績はまだありません。</p>
+          <div class="table-wrap performance-table-wrap" id="monthlyPerformanceTable" hidden>
+            <table class="performance-table" role="table" aria-labelledby="monthlyPerformanceTitle" aria-describedby="monthlyPerformanceNote">
+              <thead role="rowgroup">
+                <tr role="row" id="monthlyPerformanceColumns">
+                  <th scope="col" role="columnheader">対象年月</th>
+                  <th scope="col" role="columnheader">評価額合計</th>
+                  <th scope="col" role="columnheader">当月入金額</th>
+                  <th scope="col" role="columnheader">累計入金額</th>
+                  <th scope="col" role="columnheader">評価額増減</th>
+                  <th scope="col" role="columnheader">入金を除いた運用増減額</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup" id="monthlyPerformanceRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="growth-tab-panel" id="growthDepositPanel" role="tabpanel" aria-labelledby="growthDepositTab" tabindex="0" hidden>
+        <section class="input-panel growth-deposit-panel">
+          <h2>必要入金力</h2>
+          <p class="section-copy">必要入金力の表示は準備中です。</p>
+        </section>
+      </div>
+      <div class="growth-tab-panel" id="growthForecastPanel" role="tabpanel" aria-labelledby="growthForecastTab" tabindex="0" hidden>
+        <section class="chart-section">
+          <div class="section-heading">
+            <div>
+              <h2>登録済みの積立予定での資産推移</h2>
+              <p class="section-copy">翌月から目標達成月までの積立予定を、変更適用年月に合わせて反映します。</p>
             </div>
           </div>
-          <div class="performance-chart-plot" id="performanceChartPlot">
-            <canvas id="performanceChart" role="img" aria-label="実際の評価額、累計入金額、想定評価額の月別推移"></canvas>
+          <p class="section-copy" id="growthForecastMessage" hidden></p>
+          <div id="growthForecastContent" hidden>
+            <div class="chart-grid growth-forecast-charts">
+              <div class="chart-box chart-box-wide">
+                <canvas id="lineChart"></canvas>
+                <p class="chart-fallback" id="lineChartFallback"></p>
+              </div>
+              <div class="chart-box">
+                <canvas id="achievementChart"></canvas>
+                <p class="chart-fallback" id="achievementChartFallback"></p>
+              </div>
+            </div>
+            <section class="growth-forecast-table" aria-labelledby="growthForecastTableTitle">
+              <h2 id="growthForecastTableTitle">利回り別の必要積立額</h2>
+              <div class="table-wrap" id="growthForecastTable" role="region" aria-labelledby="growthForecastTableTitle" tabindex="0"></div>
+            </section>
           </div>
-          <p class="section-copy" id="performanceChartSingle" hidden>評価額の記録は1か月分です。実績が蓄積されると推移を比較できます。</p>
-          <p class="section-copy" id="performanceChartFallback" hidden>グラフを表示できません。金額は下の比較表で確認できます。</p>
         </section>
-        <div class="table-wrap performance-table-wrap" id="performanceComparisonTable" hidden>
-          <table class="performance-table" role="table" aria-labelledby="performanceComparisonTitle" aria-describedby="performanceComparisonNote">
-            <thead role="rowgroup">
-              <tr role="row" id="performanceComparisonColumns">
-                <th scope="col" role="columnheader">想定利回り</th>
-                <th scope="col" role="columnheader">最新の想定評価額</th>
-                <th scope="col" role="columnheader">実際の評価額</th>
-                <th scope="col" role="columnheader">実績と想定の差額</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup" id="performanceComparisonRows"></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="table-section" aria-labelledby="monthlyPerformanceTitle">
-        <div class="section-heading monthly-performance-heading">
-          <h2 id="monthlyPerformanceTitle">月別運用実績</h2>
-          <label class="field">
-            <span>表示期間</span>
-            <select class="plain-input" id="monthlyPerformanceRange">
-              <option value="recent" selected>直近6か月</option>
-              <option value="all">全期間</option>
-            </select>
-          </label>
-        </div>
-        <p class="section-copy monthly-performance-note" id="monthlyPerformanceNote">評価額合計は、対象銘柄すべての月次評価額が揃った月に表示します。入金額は記録済みの純入金を集計します。運用増減額では、新たに管理を始めた銘柄の初期評価額も差し引きます。</p>
-        <p class="section-copy monthly-performance-note" id="monthlyPerformancePending" hidden>初期実績の反映済み年月が未確認の銘柄は、月別集計の対象外です。</p>
-        <p class="section-copy" id="monthlyPerformanceEmpty" role="status" hidden>月別の運用実績はまだありません。</p>
-        <div class="table-wrap performance-table-wrap" id="monthlyPerformanceTable" hidden>
-          <table class="performance-table" role="table" aria-labelledby="monthlyPerformanceTitle" aria-describedby="monthlyPerformanceNote">
-            <thead role="rowgroup">
-              <tr role="row" id="monthlyPerformanceColumns">
-                <th scope="col" role="columnheader">対象年月</th>
-                <th scope="col" role="columnheader">評価額合計</th>
-                <th scope="col" role="columnheader">当月入金額</th>
-                <th scope="col" role="columnheader">累計入金額</th>
-                <th scope="col" role="columnheader">評価額増減</th>
-                <th scope="col" role="columnheader">入金を除いた運用増減額</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup" id="monthlyPerformanceRows"></tbody>
-          </table>
-        </div>
-      </section>
+      </div>
     </section>
 
-    <section class="tab-panel" id="checkTab">
+    <section class="tab-panel is-active" id="checkTab">
       <section class="check-overview">
         <div class="section-heading">
           <div>
@@ -469,7 +498,7 @@
   </main>
 
   <script src="ledger.js?v=20261202-step3"></script>
-  <script src="script.js?v=20261202-step4"></script>
+  <script src="script.js?v=20261202-step5"></script>
   <script src="holdings.js?v=20261202"></script>
 </body>
 </html>

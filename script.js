@@ -41,12 +41,23 @@ const checkResults = document.getElementById("checkResults");
 const judgementCard = document.getElementById("judgementCard");
 const requiredRateCard = document.getElementById("requiredRateCard");
 const resultTableBody = document.getElementById("resultTableBody");
+const forecastTable = resultTableBody.closest("table").cloneNode(true);
+const forecastTableBody = forecastTable.tBodies[0];
+forecastTableBody.id = "forecastTableBody";
+document.getElementById("growthForecastTable").append(forecastTable);
 const increaseScenarioTableBody = document.getElementById("increaseScenarioTableBody");
 const increaseScenarioSummary = document.getElementById("increaseScenarioSummary");
 const resetButton = document.getElementById("resetButton");
 const tabNav = document.querySelector(".tab-nav");
 const tabButtons = document.querySelectorAll(".tab-button");
 const tabPanels = document.querySelectorAll(".tab-panel");
+const growthTab = document.getElementById("growthTab");
+const growthTabNav = growthTab.querySelector(".growth-tab-nav");
+const growthTabs = [...growthTabNav.querySelectorAll("[role='tab']")];
+const growthTabPanels = growthTab.querySelectorAll(".growth-tab-panel");
+const growthPerformancePanel = document.getElementById("growthPerformancePanel");
+const forecastContent = document.getElementById("growthForecastContent");
+const forecastMessage = document.getElementById("growthForecastMessage");
 const scenarioChartDetails = document.querySelector(".scenario-chart-details");
 const lineChartFallback = document.getElementById("lineChartFallback");
 const achievementChartFallback = document.getElementById("achievementChartFallback");
@@ -62,7 +73,6 @@ let achievementChart;
 let increaseScenarioChart;
 let performanceChart;
 let performanceChartData;
-let hadSavedData = false;
 let savedStateRaw = null;
 
 const numberFormatter = new Intl.NumberFormat("ja-JP", {
@@ -245,7 +255,6 @@ function loadState() {
     saved = null;
   }
 
-  hadSavedData = Boolean(saved);
   const loaded = savedStateRaw && saved ? saved : migrateSavedData(saved);
   Object.assign(state, loaded);
   writeTargetInputs();
@@ -451,15 +460,19 @@ function renderSummary(values) {
     ["今月の積立予定合計", formatYen(values.monthlyContribution)]
   ];
 
-  summaryGrid.innerHTML = items.map(([label, value, className = ""]) => `
+  const summary = items.map(([label, value, className = ""]) => `
     <div class="summary-item">
       <span>${label}</span>
       <strong class="${className}">${value}</strong>
     </div>
   `).join("");
-  const note = getElement("summaryNote");
-  note.hidden = !values.hasMissingValuation;
-  note.textContent = "評価額合計には、登録済みの評価額を集計しています。";
+  summaryGrid.innerHTML = summary;
+  getElement("growthSummaryGrid").innerHTML = summary;
+  for (const id of ["summaryNote", "growthSummaryNote"]) {
+    const note = getElement(id);
+    note.hidden = !values.hasMissingValuation;
+    note.textContent = "評価額合計には、登録済みの評価額を集計しています。";
+  }
 }
 
 function renderTargetPeriodSummary(values) {
@@ -522,7 +535,7 @@ function renderRequiredRate(values) {
 }
 
 function renderResultTable(results) {
-  resultTableBody.innerHTML = results.map((result) => {
+  const rows = results.map((result) => {
     const diffClass = result.difference >= 0 ? "profit-positive" : "profit-negative";
     const judgementClass = result.achieved ? "" : "short";
     const judgementText = result.achieved ? "達成見込み" : "追加積立が必要";
@@ -539,6 +552,8 @@ function renderResultTable(results) {
       </tr>
     `;
   }).join("");
+  resultTableBody.innerHTML = rows;
+  forecastTableBody.innerHTML = rows;
 }
 
 function renderIncreaseScenarioTable(values, scenarioResults) {
@@ -752,24 +767,18 @@ function render() {
   renderTargetPeriodSummary(values);
   renderSummary(values);
   renderConditionSummary(values);
-  if (getElement("growthTab").classList.contains("is-active")) renderGrowthHistory();
+  if (growthTab.classList.contains("is-active") && !growthPerformancePanel.hidden) renderGrowthHistory();
 
   const targetError = validateTargets();
   const hasData = hasSimulationData(targetError);
   setCheckResultVisibility(hasData);
 
-  if (!hasData) {
-    errorMessage.textContent = "";
-    return;
-  }
-
-  const error = validateIncreaseScenarios();
-  if (error) {
-    errorMessage.textContent = error;
-    return;
-  }
-
-  errorMessage.textContent = "";
+  const error = hasData ? validateIncreaseScenarios() : "";
+  forecastContent.hidden = !hasData || Boolean(error);
+  forecastMessage.hidden = !forecastContent.hidden;
+  forecastMessage.textContent = error || "目標設定と保有銘柄を入力すると、将来予測を表示します。";
+  errorMessage.textContent = error;
+  if (forecastContent.hidden) return;
 
   const results = getScenarioResults(values);
   const increaseScenarioResults = getIncreaseScenarioResults(values);
@@ -935,6 +944,24 @@ function renderGrowthHistory() {
   renderMonthlyPerformance(rows);
 }
 
+function activateGrowthTab(tab) {
+  const activePanel = getElement(tab.getAttribute("aria-controls"));
+  for (const button of growthTabs) {
+    button.setAttribute("aria-selected", String(button === tab));
+    button.tabIndex = button === tab ? 0 : -1;
+  }
+  for (const panel of growthTabPanels) panel.hidden = panel !== activePanel;
+
+  if (activePanel === growthPerformancePanel) renderGrowthHistory();
+  if (activePanel.id === "growthForecastPanel") {
+    requestAnimationFrame(() => {
+      if (!growthTab.classList.contains("is-active") || activePanel.hidden || forecastContent.hidden) return;
+      lineChart?.resize();
+      achievementChart?.resize();
+    });
+  }
+}
+
 function activateTab(tabId) {
   const targetPanel = document.getElementById(tabId);
   if (!targetPanel) return;
@@ -947,11 +974,30 @@ function activateTab(tabId) {
     panel.classList.toggle("is-active", panel.id === tabId);
   });
 
-  if (tabId === "growthTab") renderGrowthHistory();
-  if (lineChart) lineChart.resize();
-  if (achievementChart) achievementChart.resize();
-  if (increaseScenarioChart) increaseScenarioChart.resize();
+  if (tabId === "growthTab") activateGrowthTab(growthTabs[0]);
+  if (tabId === "checkTab") increaseScenarioChart?.resize();
 }
+
+growthTabNav.addEventListener("click", (event) => {
+  const tab = event.target.closest(".growth-tab-button");
+  if (tab) activateGrowthTab(tab);
+});
+
+growthTabNav.addEventListener("keydown", (event) => {
+  const index = growthTabs.indexOf(event.target);
+  if (index < 0) return;
+  let next;
+  switch (event.key) {
+    case "ArrowRight": next = (index + 1) % growthTabs.length; break;
+    case "ArrowLeft": next = (index + growthTabs.length - 1) % growthTabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = growthTabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  activateGrowthTab(growthTabs[next]);
+  growthTabs[next].focus();
+});
 
 monthlyPerformanceRange.value = "recent";
 monthlyPerformanceRange.addEventListener("change", () => renderMonthlyPerformance());
@@ -959,10 +1005,6 @@ performanceChartRange.value = "12";
 performanceChartRate1.checked = false;
 performanceChartRate3.checked = false;
 performanceChartControls.addEventListener("change", () => renderPerformanceChart());
-
-function initialTabId() {
-  return hadSavedData && hasSimulationData() ? "checkTab" : "targetTab";
-}
 
 async function saveSimulationInputs() {
   try {
@@ -1022,4 +1064,4 @@ targetForm.addEventListener("submit", (event) => event.preventDefault());
 
 loadState();
 render();
-activateTab(initialTabId());
+activateTab("checkTab");
